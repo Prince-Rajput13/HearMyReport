@@ -1,6 +1,7 @@
 import { db } from "@/db";
 import { ensureDemoUser } from "@/db/ensure-demo-user";
 import { historyItems, reportSessions } from "@/db/schema";
+import { sanitizeMedicalText } from "@/lib/engine/sanitizer";
 import { encryptField } from "@/lib/crypto";
 import { explainTestResult } from "@/lib/engine/explain";
 import { resolveQuestion } from "@/lib/engine/qa-ladder";
@@ -214,6 +215,9 @@ Spoken Answer:`;
     } else {
       spokenText = "I could not find that test in your report. Please check the spelling or ask about tests shown on screen.";
     }
+
+    // Sanitize speech & display text
+    spokenText = sanitizeMedicalText(spokenText);
 
     // 4. Voice Accuracy Verification & Clip Caching
     const primaryTest = ladderResult.matchedTests[0];

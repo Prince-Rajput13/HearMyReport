@@ -5,6 +5,7 @@ import { ShieldCheck, Volume2 } from "lucide-react";
 import { useReportStore } from "@/store/useReportStore";
 import { formatMedicalUnit } from "../ui/ResultCard";
 import { askQuestionApi, playAnswerAudio } from "@/lib/voice/qa-client";
+import { parseAnswerList } from "@/lib/engine/sanitizer";
 
 const SUGGESTED_CHIPS = [
   "How is my blood sugar?",
@@ -121,11 +122,25 @@ export function InlineQAChat() {
                   </div>
                 </div>
 
-                {/* Assistant answer: plain serif text, no card */}
+                {/* Assistant answer: plain serif text, rendered as simple list if multi-test */}
                 <div className="space-y-2">
-                  <p className="font-serif text-[18px] sm:text-[19px] text-ink leading-relaxed">
-                    {item.answer}
-                  </p>
+                  {parseAnswerList(item.answer).length > 1 ? (
+                    <ul className="space-y-1.5 list-none">
+                      {parseAnswerList(item.answer).map((line, liIdx) => (
+                        <li
+                          key={liIdx}
+                          className="font-serif text-[18px] sm:text-[19px] text-ink leading-relaxed flex items-start gap-2"
+                        >
+                          <span className="text-teal font-bold shrink-0 mt-1">•</span>
+                          <span>{line}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="font-serif text-[18px] sm:text-[19px] text-ink leading-relaxed">
+                      {item.answer}
+                    </p>
+                  )}
 
                   {/* Evidence citations if present */}
                   {item.citations && item.citations.length > 0 && (
