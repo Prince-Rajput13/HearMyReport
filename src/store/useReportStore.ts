@@ -1,0 +1,178 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { AlertNotificationResult } from "../lib/alerts/notify";
+import {
+  ActiveSession,
+  AgeBucket,
+  BriefingSentence,
+  Citation,
+  TestResult,
+  UnparsedRow,
+} from "../types/domain";
+
+export interface QAExchange {
+  id: string;
+  question: string;
+  answer: string;
+  citations: Citation[];
+  verified: boolean;
+  clipId?: string;
+  trace: string[];
+  createdAt: number;
+}
+
+export type PlaybackState = "IDLE" | "PLAYING" | "PAUSED" | "ENDED";
+export type RecordingState = "IDLE" | "RECORDING" | "PROCESSING";
+
+interface ReportStoreState {
+  // Session details
+  sessionId: string | null;
+  reportLabel: string | null;
+  ageBucket: AgeBucket;
+  tests: TestResult[];
+  unparsedRows: UnparsedRow[];
+  scannedPages: number[];
+  briefingSentences: BriefingSentence[];
+  associateAlert: AlertNotificationResult | null;
+
+  // Briefing Playback state
+  currentSentenceIndex: number;
+  playbackState: PlaybackState;
+
+  // Voice Q&A state
+  recordingState: RecordingState;
+  failedVoiceAttempts: number;
+  qaHistory: QAExchange[];
+  disambiguationOptions: string[] | null;
+
+  // Inspection Drawer
+  traceDrawerOpen: boolean;
+  latestResolutionTrace: string[];
+
+  // Actions
+  setSession: (session: {
+    sessionId: string;
+    reportLabel: string;
+    ageBucket?: AgeBucket;
+    tests?: TestResult[];
+    unparsedRows?: UnparsedRow[];
+    scannedPages?: number[];
+    briefingSentences: BriefingSentence[];
+    associateAlert?: AlertNotificationResult | null;
+  }) => void;
+  setSentenceIndex: (index: number) => void;
+  setPlaybackState: (state: PlaybackState) => void;
+  setRecordingState: (state: RecordingState) => void;
+  incrementFailedAttempts: () => void;
+  resetFailedAttempts: () => void;
+  addQaExchange: (exchange: Omit<QAExchange, "id" | "createdAt">) => void;
+  setDisambiguationOptions: (options: string[] | null) => void;
+  toggleTraceDrawer: () => void;
+  setTraceDrawerOpen: (open: boolean) => void;
+  setLatestResolutionTrace: (trace: string[]) => void;
+  setAgeBucket: (bucket: AgeBucket) => void;
+  resetAll: () => void;
+}
+
+export const useReportStore = create<ReportStoreState>()(
+  persist(
+    (set) => ({
+      sessionId: null,
+      reportLabel: null,
+      ageBucket: "31-45",
+      tests: [],
+      unparsedRows: [],
+      scannedPages: [],
+      briefingSentences: [],
+      associateAlert: null,
+
+      currentSentenceIndex: 0,
+      playbackState: "IDLE",
+
+      recordingState: "IDLE",
+      failedVoiceAttempts: 0,
+      qaHistory: [],
+      disambiguationOptions: null,
+
+      traceDrawerOpen: false,
+      latestResolutionTrace: [],
+
+      setSession: (data) =>
+        set({
+          sessionId: data.sessionId,
+          reportLabel: data.reportLabel,
+          ageBucket: data.ageBucket || "31-45",
+          tests: data.tests || [],
+          unparsedRows: data.unparsedRows || [],
+          scannedPages: data.scannedPages || [],
+          briefingSentences: data.briefingSentences,
+          associateAlert: data.associateAlert || null,
+          currentSentenceIndex: 0,
+          playbackState: "IDLE",
+          disambiguationOptions: null,
+        }),
+
+      setSentenceIndex: (index) => set({ currentSentenceIndex: index }),
+
+      setPlaybackState: (playbackState) => set({ playbackState }),
+
+      setRecordingState: (recordingState) => set({ recordingState }),
+
+      incrementFailedAttempts: () =>
+        set((state) => ({ failedVoiceAttempts: state.failedVoiceAttempts + 1 })),
+
+      resetFailedAttempts: () => set({ failedVoiceAttempts: 0 }),
+
+      addQaExchange: (exchange) =>
+        set((state) => ({
+          qaHistory: [
+            ...state.qaHistory,
+            {
+              id: `qa-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+              ...exchange,
+              createdAt: Date.now(),
+            },
+          ],
+          latestResolutionTrace: exchange.trace,
+        })),
+
+      setDisambiguationOptions: (options) =>
+        set({ disambiguationOptions: options }),
+
+      toggleTraceDrawer: () =>
+        set((state) => ({ traceDrawerOpen: !state.traceDrawerOpen })),
+
+      setTraceDrawerOpen: (open) => set({ traceDrawerOpen: open }),
+
+      setLatestResolutionTrace: (trace) => set({ latestResolutionTrace: trace }),
+
+      setAgeBucket: (ageBucket) => set({ ageBucket }),
+
+      resetAll: () =>
+        set({
+          sessionId: null,
+          reportLabel: null,
+          tests: [],
+          unparsedRows: [],
+          scannedPages: [],
+          briefingSentences: [],
+          associateAlert: null,
+          currentSentenceIndex: 0,
+          playbackState: "IDLE",
+          recordingState: "IDLE",
+          failedVoiceAttempts: 0,
+          qaHistory: [],
+          disambiguationOptions: null,
+          traceDrawerOpen: false,
+          latestResolutionTrace: [],
+        }),
+    }),
+    {
+      name: "reportvoice-client-store",
+      partialize: (state) => ({
+        ageBucket: state.ageBucket,
+        sessionId: state.sessionId,
+      }),
+    }
+  )
+);
