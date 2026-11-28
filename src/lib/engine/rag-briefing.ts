@@ -67,14 +67,14 @@ export async function generateRAGBriefing(
 Generate a calm, structured spoken briefing script strictly grounded in the de-identified lab report data below.
 
 Strict Requirements:
-1. Sentence 1 MUST be strictly: "${DISCLAIMER_TEXT}"
-2. Sentence 2 MUST state the report type.
-3. Sentence 3 MUST state the test counts (total, normal count within range, outside range count, and critical alerts if any).
-4. If there is a critical alert, highlight it immediately with test name, value, unit, page number, and instruct to contact doctor soon.
-5. For each abnormal test, state test name, exact value, plain English deviation (mild: "slightly above/below", moderate: "above/below", marked: "well above/below"), and reference range.
-6. If any abnormal test is age-sensitive, include exactly one note at the end of the abnormal section: "Normal ranges for some tests can differ by age, so your doctor will interpret them for your age group."
-7. If unparsed rows or scanned pages exist, state them factually (skipped instead of guessing).
-8. The final sentence MUST be: "${QA_PROMPT_TEXT}"
+1. Sentence 1 MUST state the report type.
+2. Sentence 2 MUST state the test counts (total, normal count within range, outside range count, and critical alerts if any).
+3. If there is a critical alert, highlight it immediately with test name, value, unit, page number, and instruct to contact doctor soon.
+4. For each abnormal test, state test name, exact value, plain English deviation (mild: "slightly above/below", moderate: "above/below", marked: "well above/below"), and reference range.
+5. If any abnormal test is age-sensitive, include exactly one note at the end of the abnormal section: "Normal ranges for some tests can differ by age, so your doctor will interpret them for your age group."
+6. If unparsed rows or scanned pages exist, state them factually (skipped instead of guessing).
+7. Include prompt for Q&A: "${QA_PROMPT_TEXT}"
+8. The final sentence MUST be strictly: "${DISCLAIMER_TEXT}"
 9. NEVER change, round, or invert numbers. Do not invent diagnoses (no "you have diabetes/disease").
 
 Report Data:

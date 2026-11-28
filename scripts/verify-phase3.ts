@@ -179,10 +179,11 @@ async function runPhase3Verification() {
   // 8. Template Assembly Test
   console.log("\n8. Testing Briefing Sentence Assembly...");
   const briefing = assembleBriefingSentences(dummyTests, []);
-  if (briefing[0].text !== DISCLAIMER_TEXT) {
-    throw new Error("Briefing did not start with mandatory disclaimer");
+  const lastSentence = briefing[briefing.length - 1];
+  if (lastSentence.text !== DISCLAIMER_TEXT) {
+    throw new Error("Briefing did not end with mandatory disclaimer");
   }
-  console.log(`   ✓ Briefing starts with mandatory disclaimer: "${briefing[0].text}"`);
+  console.log(`   ✓ Briefing ends with mandatory disclaimer: "${lastSentence.text}"`);
   console.log(`   ✓ Total ordered briefing sentences: ${briefing.length}`);
 
   console.log("\nALL PHASE 3 CORE ENGINE VERIFICATION CHECKS PASSED PERFECTLY!");

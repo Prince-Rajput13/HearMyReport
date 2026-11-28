@@ -32,7 +32,12 @@ export default function RootLayout({
       className={`h-full antialiased ${atkinson.variable} ${literata.variable}`}
     >
       <body className="min-h-full flex flex-col bg-cream text-ink font-sans text-[18px] leading-[1.65]">
-        {children}
+        <div className="flex-1 flex flex-col">
+          {children}
+        </div>
+        <footer className="w-full py-5 px-4 text-center text-xs text-ink-muted border-t border-line/60 bg-cream">
+          HearMyReport explains what your report says. It is not a doctor and does not give medical advice.
+        </footer>
       </body>
     </html>
   );

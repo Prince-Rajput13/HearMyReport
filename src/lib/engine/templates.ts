@@ -112,15 +112,7 @@ export function assembleBriefingSentences(
   const sentences: BriefingSentence[] = [];
   let idx = 1;
 
-  // 1. Disclaimer (always first)
-  sentences.push({
-    id: `briefing-${idx++}`,
-    kind: "DISCLAIMER",
-    text: DISCLAIMER_TEXT,
-    verified: true,
-  });
-
-  // 2. Report type/date header
+  // 1. Report type/date header
   sentences.push({
     id: `briefing-${idx++}`,
     kind: "HEADER",
@@ -218,6 +210,14 @@ export function assembleBriefingSentences(
     id: `briefing-${idx++}`,
     kind: "QA_PROMPT",
     text: QA_PROMPT_TEXT,
+    verified: true,
+  });
+
+  // 8. Mandatory clinical disclaimer (last spoken sentence)
+  sentences.push({
+    id: `briefing-${idx++}`,
+    kind: "DISCLAIMER",
+    text: DISCLAIMER_TEXT,
     verified: true,
   });
 

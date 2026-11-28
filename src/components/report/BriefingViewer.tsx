@@ -354,6 +354,13 @@ export function BriefingViewer() {
         </section>
       )}
 
+      {/* Last spoken sentence: clinical disclaimer in transcript */}
+      <div className="pt-6 border-t border-line text-center">
+        <p className="font-serif italic text-xs text-ink-muted">
+          I explain what your report says. I am not a doctor.
+        </p>
+      </div>
+
       {/* Trace Sheet modal for inspection */}
       <TraceSheet
         isOpen={Boolean(traceData)}
