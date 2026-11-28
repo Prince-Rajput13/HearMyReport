@@ -12,8 +12,8 @@
   --color-teal: #1F6F6A;
   --color-teal-tint: #E1EFED;
 
-  --radius-control: 6px;
-  --radius-panel: 14px;
+  --radius-control: 8px;
+  --radius-panel: 12px;
 
   --font-sans: var(--font-atkinson), "Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
   --font-serif: var(--font-literata), "Literata", Georgia, serif;
@@ -32,6 +32,12 @@ body {
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Tabular lining numerals in Literata for values, counts, and ranges */
+.font-num, .font-tabular {
+  font-family: var(--font-serif);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 /* Accessible 2px teal focus rings */
@@ -55,20 +61,4 @@ html {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-}
-
-/* Clean audio mic wave animation */
-@keyframes pulseWave {
-  0%, 100% {
-    transform: scale(1);
-    opacity: 0.85;
-  }
-  50% {
-    transform: scale(1.08);
-    opacity: 1;
-  }
-}
-
-.animate-pulse-wave {
-  animation: pulseWave 1.4s ease-in-out infinite;
 }
