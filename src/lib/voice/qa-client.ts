@@ -1,4 +1,5 @@
 import { Citation, TestResult } from "@/types/domain";
+import { sharedAudioController } from "./audio-controller";
 
 export interface AskQuestionParams {
   sessionId: string;
@@ -65,22 +66,12 @@ export async function askQuestionApi(params: AskQuestionParams): Promise<AskQues
 
 export function playAnswerAudio(text: string, clipId?: string) {
   if (clipId) {
-    const audio = new Audio(`/api/tts/clip/${clipId}`);
-    audio.play().catch(() => {
-      fallbackSpeechAnswer(text);
-    });
+    sharedAudioController.playClip(`/api/tts/clip/${clipId}`, text);
   } else {
-    fallbackSpeechAnswer(text);
+    sharedAudioController.playSpeech(text);
   }
 }
 
 export function fallbackSpeechAnswer(text: string) {
-  if (typeof window !== "undefined" && "speechSynthesis" in window) {
-    window.speechSynthesis.cancel();
-    const utt = new SpeechSynthesisUtterance(text);
-    utt.rate = 0.94;
-    utt.pitch = 1.02;
-    utt.lang = "en-IN";
-    window.speechSynthesis.speak(utt);
-  }
+  sharedAudioController.playSpeech(text);
 }

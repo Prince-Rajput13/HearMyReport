@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Mic, MicOff, Pause, Play, RotateCcw, Send } from "lucide-react";
 import { useReportStore } from "@/store/useReportStore";
 import { askQuestionApi, playAnswerAudio } from "@/lib/voice/qa-client";
+import { sharedAudioController } from "@/lib/voice/audio-controller";
 
 export function AudioPlayer() {
   const {
@@ -37,6 +38,7 @@ export function AudioPlayer() {
   const activeSentence = briefingSentences[currentSentenceIndex];
 
   const handleNext = useCallback(() => {
+    sharedAudioController.stopAll();
     if (currentSentenceIndex < briefingSentences.length - 1) {
       setSentenceIndex(currentSentenceIndex + 1);
     } else {
@@ -45,107 +47,43 @@ export function AudioPlayer() {
   }, [currentSentenceIndex, briefingSentences.length, setSentenceIndex, setPlaybackState]);
 
   const handlePrev = useCallback(() => {
+    sharedAudioController.stopAll();
     if (currentSentenceIndex > 0) {
       setSentenceIndex(currentSentenceIndex - 1);
     }
   }, [currentSentenceIndex, setSentenceIndex]);
 
-  const handleRepeat = useCallback(() => {
-    if (audioRef.current) {
-      audioRef.current.currentTime = 0;
-      audioRef.current.play().catch(() => {});
-      setPlaybackState("PLAYING");
-    } else if (activeSentence) {
-      fallbackSpeech(activeSentence.text);
-    }
-  }, [activeSentence]);
-
-  // Fallback synthesis with browser voice for demo mode
-  const fallbackSpeech = useCallback(
-    (text: string) => {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(text);
-        utterance.rate = 0.94 * playbackSpeed;
-        utterance.pitch = 1.02;
-        utterance.lang = "en-IN";
-
-        const voices = window.speechSynthesis.getVoices();
-        const preferredVoices = [
-          "Google UK English Female",
-          "Samantha",
-          "Veena",
-          "Karen",
-          "Moira",
-          "Fiona",
-          "Tessa",
-        ];
-        let femaleVoice = voices.find((v) =>
-          preferredVoices.some((p) => v.name.toLowerCase().includes(p.toLowerCase()))
-        );
-        if (!femaleVoice) {
-          femaleVoice = voices.find(
-            (v) =>
-              v.lang.startsWith("en") &&
-              (v.name.toLowerCase().includes("female") || v.name.toLowerCase().includes("woman"))
-          );
-        }
-        if (!femaleVoice) {
-          femaleVoice = voices.find((v) => v.lang.startsWith("en"));
-        }
-        if (femaleVoice) {
-          utterance.voice = femaleVoice;
-        }
-
-        utterance.onstart = () => setPlaybackState("PLAYING");
-        utterance.onend = () => handleNext();
-        utterance.onerror = () => handleNext();
-        window.speechSynthesis.speak(utterance);
-      } else {
-        setPlaybackState("PLAYING");
-        const timer = setTimeout(() => {
-          handleNext();
-        }, 3200);
-        return () => clearTimeout(timer);
-      }
-    },
-    [playbackSpeed, handleNext, setPlaybackState]
-  );
-
-  // Play audio for current sentence
+  // Play audio for current sentence using the single shared audio controller
   const playCurrent = useCallback(() => {
     if (!activeSentence) return;
 
     if (activeSentence.clipId) {
       const clipUrl = `/api/tts/clip/${activeSentence.clipId}`;
-      if (!audioRef.current) {
-        audioRef.current = new Audio(clipUrl);
-      } else {
-        audioRef.current.src = clipUrl;
-      }
-
-      audioRef.current.playbackRate = playbackSpeed;
-      audioRef.current
-        .play()
-        .then(() => setPlaybackState("PLAYING"))
-        .catch(() => {
-          fallbackSpeech(activeSentence.text);
-        });
-
-      audioRef.current.onended = () => {
-        handleNext();
-      };
+      sharedAudioController.playClip(clipUrl, activeSentence.text, {
+        playbackRate: playbackSpeed,
+        onStart: () => setPlaybackState("PLAYING"),
+        onEnded: () => handleNext(),
+        onError: () => handleNext(),
+      });
     } else {
-      fallbackSpeech(activeSentence.text);
+      sharedAudioController.playSpeech(activeSentence.text, {
+        playbackRate: playbackSpeed,
+        onStart: () => setPlaybackState("PLAYING"),
+        onEnded: () => handleNext(),
+        onError: () => handleNext(),
+      });
     }
-  }, [activeSentence, playbackSpeed, fallbackSpeech, handleNext, setPlaybackState]);
+  }, [activeSentence, playbackSpeed, handleNext, setPlaybackState]);
+
+  const handleRepeat = useCallback(() => {
+    sharedAudioController.stopAll();
+    setPlaybackState("PLAYING");
+    playCurrent();
+  }, [playCurrent, setPlaybackState]);
 
   const handlePauseResume = useCallback(() => {
     if (playbackState === "PLAYING") {
-      if (audioRef.current) audioRef.current.pause();
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      sharedAudioController.stopAll();
       setPlaybackState("PAUSED");
     } else {
       setPlaybackState("PLAYING");
@@ -238,9 +176,7 @@ export function AudioPlayer() {
   // Push to talk mic in dock
   const startRecording = async () => {
     try {
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
+      sharedAudioController.stopAll();
 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioChunksRef.current = [];

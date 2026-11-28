@@ -1,6 +1,7 @@
 import { db } from "@/db";
 import { ensureDemoUser } from "@/db/ensure-demo-user";
 import { historyItems, reportSessions } from "@/db/schema";
+import { auth } from "@/lib/auth";
 import { sanitizeMedicalText } from "@/lib/engine/sanitizer";
 import { encryptField } from "@/lib/crypto";
 import { explainTestResult } from "@/lib/engine/explain";
@@ -14,6 +15,7 @@ import { GEMINI_LLM_MODEL } from "@/config/models";
 import { GoogleGenAI } from "@google/genai";
 import * as crypto from "crypto";
 import { eq } from "drizzle-orm";
+import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -72,12 +74,43 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing sessionId" }, { status: 400 });
     }
 
+    let authUserId: string | null = null;
+    try {
+      const authSession = await auth.api.getSession({
+        headers: await headers(),
+      });
+      if (authSession?.user?.id) {
+        authUserId = authSession.user.id;
+      }
+    } catch {}
+
+    // Enforce user isolation if report session exists in DB
+    try {
+      const existingDbSession = await db
+        .select({ id: reportSessions.id, userId: reportSessions.userId })
+        .from(reportSessions)
+        .where(eq(reportSessions.id, sessionId))
+        .limit(1);
+
+      if (
+        existingDbSession.length > 0 &&
+        existingDbSession[0].userId !== "demo-user" &&
+        authUserId &&
+        existingDbSession[0].userId !== authUserId
+      ) {
+        return NextResponse.json(
+          { error: "Unauthorized access to this report session" },
+          { status: 403 }
+        );
+      }
+    } catch {}
+
     // 1. Retrieve Active In-Memory Session (Serverless resilient fallback)
     let session = sessionStore.getSession(sessionId);
     if (!session && clientTests && Array.isArray(clientTests) && clientTests.length > 0) {
       session = sessionStore.createSession({
         sessionId,
-        userId: "anonymous",
+        userId: authUserId || "anonymous",
         ageBucket: clientAgeBucket || "31-45",
         reportLabel: clientReportLabel || "Medical Lab Report",
         tests: clientTests,

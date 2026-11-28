@@ -184,7 +184,7 @@ export async function POST(req: Request) {
         .catch(() => {});
     }
 
-    // 7. Persist Minimal Report Session in Drizzle (No PII or test rows)
+    // 7. Persist Report Session & PDF in PostgreSQL under authenticated user
     try {
       if (userId === "demo-user") {
         await ensureDemoUser();
@@ -193,6 +193,16 @@ export async function POST(req: Request) {
         id: sessionId,
         userId,
         reportLabel,
+        pdfFileName: reportLabel.toLowerCase().endsWith(".pdf") ? reportLabel : `${reportLabel}.pdf`,
+        pdfBase64: pdfBuffer.toString("base64"),
+        parsedReportJson: JSON.stringify({
+          tests: extractResult.tests,
+          unparsedRows: extractResult.unparsedRows,
+          scannedPages: extractResult.scannedPages,
+          briefing: verifiedBriefing,
+          metadata: extractResult.metadata,
+          reportLabel,
+        }),
         createdAt: new Date(),
       });
     } catch (dbErr) {

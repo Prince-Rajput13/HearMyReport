@@ -1,6 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { GEMINI_LLM_MODEL } from "@/config/models";
-import { BriefingSentence, TestResult, UnparsedRow } from "@/types/domain";
+import { BriefingSentence, ReportMetadata, TestResult, UnparsedRow } from "@/types/domain";
 import { assembleBriefingSentences, DISCLAIMER_TEXT, QA_PROMPT_TEXT } from "./templates";
 import { verifyClaimText } from "../voice/verify";
 
@@ -9,15 +9,16 @@ export interface RAGBriefingInput {
   unparsedRows: UnparsedRow[];
   reportLabel: string;
   scannedPages?: number[];
+  metadata?: ReportMetadata;
 }
 
 export async function generateRAGBriefing(
   input: RAGBriefingInput
 ): Promise<BriefingSentence[]> {
-  const { tests, unparsedRows, reportLabel, scannedPages = [] } = input;
+  const { tests, unparsedRows, reportLabel, scannedPages = [], metadata } = input;
 
   // Always generate fallback deterministic briefing as baseline
-  const fallbackBriefing = assembleBriefingSentences(tests, unparsedRows, reportLabel, scannedPages);
+  const fallbackBriefing = assembleBriefingSentences(tests, unparsedRows, reportLabel, scannedPages, metadata);
 
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {

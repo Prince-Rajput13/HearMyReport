@@ -210,23 +210,58 @@ export function parseResultField(
   // Check if existing flag passed
   if (existingFlag) {
     const ef = existingFlag.trim().toUpperCase();
-    if (ef === "H" || ef === "HIGH" || ef === "\u0397" || ef === "Η") {
+    if (ef === "H" || ef === "HIGH" || ef === "\u0397" || ef === "Η" || ef === "*" || ef === "A" || ef === "CRITICAL") {
       flag = "HIGH";
     } else if (ef === "L" || ef === "LOW") {
       flag = "LOW";
     }
   }
 
-  // Check prefix in result column: Latin H/L, Greek Capital Eta Η (\u0397), \u03B7
-  const prefixMatch = cleaned.match(/^([Hh\u0397\u03B7Ll])\s+(.+)$/);
+  // Separate glued method and flags e.g. "SF Cube cell analysis H 10570" or "analysisH" or "Calculated H 14.00"
+  for (const m of METHOD_MARKERS) {
+    const mRegex = new RegExp(`^${m}(?:\\s*([Hh\u0397\u03B7Ll*]))?\\s*`, "i");
+    const mMatch = cleaned.match(mRegex);
+    if (mMatch) {
+      if (mMatch[1]) {
+        const fc = mMatch[1].toUpperCase();
+        if (fc === "H" || fc === "\u0397" || fc === "Η" || fc === "*") flag = "HIGH";
+        else if (fc === "L") flag = "LOW";
+      }
+      cleaned = cleaned.slice(mMatch[0].length).trim();
+    }
+  }
+
+  // Suffix flag glued to letters e.g. "analysisH"
+  const gluedLetterFlag = cleaned.match(/^([A-Za-z\s]+)([Hh\u0397Ll])$/);
+  if (gluedLetterFlag) {
+    const fc = gluedLetterFlag[2].toUpperCase();
+    if (fc === "H" || fc === "\u0397" || fc === "Η") flag = "HIGH";
+    else if (fc === "L") flag = "LOW";
+    cleaned = gluedLetterFlag[1].trim();
+  }
+
+  // Prefix flag in result column: Latin H/L, Greek Capital Eta Η (\u0397), \u03B7, asterisk *
+  const prefixMatch = cleaned.match(/^([Hh\u0397\u03B7Ll*])\s+([<>]?\s*[\d.]+|.+)$/);
   if (prefixMatch) {
     const prefixChar = prefixMatch[1].toUpperCase();
-    if (prefixChar === "H" || prefixChar === "\u0397" || prefixChar === "Η") {
+    if (prefixChar === "H" || prefixChar === "\u0397" || prefixChar === "Η" || prefixChar === "*") {
       flag = "HIGH";
     } else if (prefixChar === "L") {
       flag = "LOW";
     }
     cleaned = prefixMatch[2].trim();
+  }
+
+  // Suffix flag in result column: "10570 H", "14.00*", "10570H"
+  const suffixMatch = cleaned.match(/^([<>]?\s*[\d.]+)\s*([Hh\u0397\u03B7Ll*])$/);
+  if (suffixMatch) {
+    const suffixChar = suffixMatch[2].toUpperCase();
+    if (suffixChar === "H" || suffixChar === "\u0397" || suffixChar === "Η" || suffixChar === "*") {
+      flag = "HIGH";
+    } else if (suffixChar === "L") {
+      flag = "LOW";
+    }
+    cleaned = suffixMatch[1].trim();
   }
 
   // Check comparator like "< 148", ">= 100", "> 100", "<= 5.7"
@@ -286,12 +321,48 @@ export function isMethodRow(text: string): boolean {
   return false;
 }
 
+export function isNoteOrTechnicalRow(text: string): boolean {
+  const lower = text.toLowerCase().trim();
+  if (
+    lower.startsWith("interpretation") ||
+    lower.startsWith("note:") ||
+    lower.startsWith("note :") ||
+    lower.startsWith("comments:") ||
+    lower.startsWith("comments :") ||
+    lower.startsWith("explanation") ||
+    lower.startsWith("limitations") ||
+    lower.startsWith("reference:") ||
+    lower.startsWith("summary and uses") ||
+    lower.startsWith("cvd risk") ||
+    lower.startsWith("cardiovascular risk") ||
+    lower.startsWith("recommendation") ||
+    lower.startsWith("this assay is recommended") ||
+    lower.startsWith("recommended hstni") ||
+    lower.startsWith("architect hstni") ||
+    lower.includes("indian dimension") ||
+    lower.includes("international journal") ||
+    lower.startsWith("peak name") ||
+    lower.startsWith("retention time") ||
+    lower.startsWith("calibrated area") ||
+    lower.startsWith("area %") ||
+    lower.startsWith("---") ||
+    lower.startsWith("|---") ||
+    lower.startsWith("| card") ||
+    lower.startsWith("| hstrop")
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function isInstrumentOrChromatogramPage(pageText: string): boolean {
   const lower = pageText.toLowerCase();
   return (
     (lower.includes("bio-rad") && lower.includes("peak")) ||
     (lower.includes("chromatogram") && lower.includes("retention time")) ||
-    (lower.includes("variant ii") && lower.includes("area %"))
+    (lower.includes("variant ii") && lower.includes("area %")) ||
+    (lower.includes("calibrated area") && lower.includes("retention time")) ||
+    (lower.includes("peak name") && lower.includes("retention time"))
   );
 }
 
@@ -482,6 +553,15 @@ export class DefaultPDFExtractor implements PDFExtractor {
       let pendingTestResult: Partial<TestResult> | null = null;
       let hasTableHeaders = false;
 
+      let colX_name_max = 235;
+      let colX_res_min = 235;
+      let colX_res_max = 340;
+      let colX_flag_min = 330;
+      let colX_flag_max = 375;
+      let colX_unit_min = 370;
+      let colX_unit_max = 445;
+      let colX_range_min = 445;
+
       for (let rIdx = 0; rIdx < rows.length; rIdx++) {
         const row = rows[rIdx];
         const lowerRowText = row.text.toLowerCase();
@@ -494,13 +574,37 @@ export class DefaultPDFExtractor implements PDFExtractor {
           continue;
         }
 
-        // Detect column headers
+        // Step 4.c: Notes and technical sections
+        if (isNoteOrTechnicalRow(row.text)) {
+          continue;
+        }
+
+        // Detect column headers and update coordinate boundaries
         if (
           (lowerRowText.includes("test") || lowerRowText.includes("investigation") || lowerRowText.includes("parameter")) &&
           (lowerRowText.includes("result") || lowerRowText.includes("observed") || lowerRowText.includes("value"))
         ) {
           inTableSection = true;
           hasTableHeaders = true;
+
+          const resHeader = row.items.find((it) => /\b(results?|observed|value)\b/i.test(it.str));
+          const unitHeader = row.items.find((it) => /\b(units?)\b/i.test(it.str));
+          const rangeHeader = row.items.find((it) => /\b(bio|ref|interval)\b/i.test(it.str));
+
+          if (resHeader) {
+            colX_name_max = Math.max(180, resHeader.x - 10);
+            colX_res_min = colX_name_max;
+          }
+          if (unitHeader) {
+            colX_res_max = unitHeader.x - 5;
+            colX_flag_min = Math.max(colX_res_min + 50, unitHeader.x - 40);
+            colX_flag_max = unitHeader.x + 10;
+            colX_unit_min = unitHeader.x - 5;
+            colX_unit_max = rangeHeader ? rangeHeader.x - 10 : 450;
+          }
+          if (rangeHeader) {
+            colX_range_min = rangeHeader.x - 10;
+          }
           continue;
         }
 
@@ -541,23 +645,63 @@ export class DefaultPDFExtractor implements PDFExtractor {
           continue;
         }
 
-        // Attempt coordinate column parsing:
-        // Col 1: Test Name (x < 240)
-        // Col 2: Result Value (240 <= x < 340)
-        // Col 3: Flag / Indicator (320 <= x < 380) e.g. "H", "L", "CRITICAL", "Η"
-        // Col 4: Unit (370 <= x < 450)
-        // Col 5: Reference Range (x >= 445)
-        const nameItems = row.items.filter((it) => it.x < 235);
-        const resultItems = row.items.filter((it) => it.x >= 235 && it.x < 340);
-        const flagItems = row.items.filter((it) => it.x >= 335 && it.x < 375);
-        const unitItems = row.items.filter((it) => it.x >= 370 && it.x < 445);
-        const rangeItems = row.items.filter((it) => it.x >= 445);
+        // Column-based parsing using header coordinates
+        const nameItems = row.items.filter((it) => it.x < colX_name_max);
+        const resultItems = row.items.filter((it) => it.x >= colX_res_min && it.x < colX_res_max);
+        const flagItems = row.items.filter((it) => it.x >= colX_flag_min && it.x < colX_flag_max);
+        const unitItems = row.items.filter((it) => it.x >= colX_unit_min && it.x < colX_unit_max);
+        const rangeItems = row.items.filter((it) => it.x >= colX_range_min);
 
         const testName = nameItems.map((i) => i.str).join(" ").trim();
         const rawResult = resultItems.map((i) => i.str).join(" ").trim();
         const rawFlag = flagItems.map((i) => i.str).join(" ").trim();
         const unit = unitItems.map((i) => i.str).join(" ").trim();
         const rawRange = rangeItems.map((i) => i.str).join(" ").trim();
+
+        // Detect panel titles (e.g. COMPLETE BLOOD COUNT, LIPID PROFILE, HEART HEALTH SCREEN)
+        if (testName.length >= 3 && !rawResult && !unit && !rawRange) {
+          continue;
+        }
+
+        // Detect pending test rows (test name present with unit or range, but blank/awaited result)
+        const isPendingResult =
+          !rawResult ||
+          /^(?:pending|result\/?s?\s+to\s+follow|sample\s+received|in\s+process|please\s+refer|awaited|--|-|n\/a)$/i.test(
+            rawResult
+          );
+
+        if (testName.length >= 2 && isPendingResult && (unit.length > 0 || rawRange.length > 0)) {
+          if (pendingTestResult && pendingTestResult.name) {
+            finalizeTest(pendingTestResult, effectiveAgeBucket, pageNum, tests);
+            pendingTestResult = null;
+          }
+
+          const { canonicalName, ageSensitive } = resolveCanonicalTest(testName);
+          const parsedRange = parseReferenceRange(rawRange);
+
+          tests.push({
+            name: testName,
+            canonicalName,
+            value: "Pending",
+            numericValue: null,
+            unit,
+            referenceRangeText: rawRange,
+            parsedRange,
+            status: "RESULT_PENDING",
+            deviationLevel: null,
+            flagFromReport: null,
+            pageNumber: pageNum,
+            ageSensitive,
+            bbox: {
+              page: pageNum,
+              x: 0,
+              y: row.y,
+              width: 500,
+              height: 12,
+            },
+          });
+          continue;
+        }
 
         // Continuation of previous multi-line age-banded or test name row
         if (!rawResult && pendingTestResult && rawRange) {
@@ -604,7 +748,7 @@ export class DefaultPDFExtractor implements PDFExtractor {
 
           // If the range might be multi-line (e.g. age banded), check next line
           const nextRow = rows[rIdx + 1];
-          if (nextRow && !nextRow.items.some((it) => it.x >= 235 && it.x < 340)) {
+          if (nextRow && !nextRow.items.some((it) => it.x >= colX_res_min && it.x < colX_res_max)) {
             continue;
           }
 
@@ -622,6 +766,9 @@ export class DefaultPDFExtractor implements PDFExtractor {
       // Line-pattern fallback parser if column clustering found 0 rows on a page that had table headers
       if (tests.length === testsCountBefore && hasTableHeaders) {
         for (const row of rows) {
+          if (isHeaderLine(row.text, row.y, pageHeight)) continue;
+          if (isFooterLine(row.text, row.y, pageHeight)) continue;
+          if (isNoteOrTechnicalRow(row.text)) continue;
           if (isMethodRow(row.text)) continue;
           if (row.text.includes("### UNREADABLE")) continue;
 

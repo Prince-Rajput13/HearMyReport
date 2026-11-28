@@ -210,7 +210,7 @@ export default function SettingsPage() {
             <span>HearMyReport privacy and safety policy</span>
           </div>
           <p>
-            <strong className="text-ink">1. No PDF or row storage in database:</strong> Uploaded lab report files and parsed table rows are strictly kept in transient memory for 60 minutes and are never written to disk or PostgreSQL storage.
+            <strong className="text-ink">1. Private PDF & report persistence:</strong> Uploaded lab report PDFs and their structured findings are stored securely and privately under your own account so you can revisit, replay, and download them at any time. You can delete individual reports or your entire history at any time.
           </p>
           <p>
             <strong className="text-ink">2. De-identified LLM context:</strong> When generating general explanations, HearMyReport strips all patient names, dates, barcodes, hospital names, and raw lab values. Only the test name, status, and broad age bucket are referenced.

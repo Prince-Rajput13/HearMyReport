@@ -1,4 +1,4 @@
-import { BriefingSentence, TestResult, UnparsedRow } from "../../types/domain";
+import { BriefingSentence, ReportMetadata, TestResult, UnparsedRow } from "../../types/domain";
 
 export const DISCLAIMER_TEXT = "I explain what your report says. I am not a doctor.";
 
@@ -9,9 +9,14 @@ export function buildHeaderSentence(reportLabel?: string): string {
   return `This is a ${label} with tests performed by the laboratory.`;
 }
 
-export function buildHeadlineCountsSentence(totalTests: number, abnormalCount: number, criticalCount: number): string {
-  const normalCount = Math.max(0, totalTests - abnormalCount);
-  if (abnormalCount === 0) {
+export function buildHeadlineCountsSentence(
+  totalTests: number,
+  abnormalCount: number,
+  criticalCount: number,
+  pendingCount: number = 0
+): string {
+  const normalCount = Math.max(0, totalTests - abnormalCount - pendingCount);
+  if (abnormalCount === 0 && pendingCount === 0) {
     return `Of the ${totalTests} tests I could read, all ${totalTests} are within the report's normal range.`;
   }
 
@@ -20,7 +25,12 @@ export function buildHeadlineCountsSentence(totalTests: number, abnormalCount: n
       ? `, including ${criticalCount} critical alert`
       : "";
 
-  return `Of the ${totalTests} tests I could read, ${normalCount} are within the report's normal range and ${abnormalCount} are outside the range${criticalPart}.`;
+  const pendingPart =
+    pendingCount > 0
+      ? `, with ${pendingCount} results still pending`
+      : "";
+
+  return `Of the ${totalTests} tests I could read, ${normalCount} are within the report's normal range and ${abnormalCount} are outside the range${criticalPart}${pendingPart}.`;
 }
 
 export function buildSkippedRowsSentence(unparsedRows: UnparsedRow[]): string | null {
@@ -107,7 +117,8 @@ export function assembleBriefingSentences(
   tests: TestResult[],
   unparsedRows: UnparsedRow[],
   reportLabel?: string,
-  scannedPages?: number[]
+  scannedPages?: number[],
+  metadata?: ReportMetadata
 ): BriefingSentence[] {
   const sentences: BriefingSentence[] = [];
   let idx = 1;
@@ -119,6 +130,21 @@ export function assembleBriefingSentences(
     text: buildHeaderSentence(reportLabel),
     verified: true,
   });
+
+  // 2. Pending results announcement (if report is interim or pending results exist)
+  const pendingTests = tests.filter((t) => t.status === "RESULT_PENDING");
+  if (pendingTests.length > 0) {
+    const isInterim = metadata?.status === "Interim";
+    const pendingText = isInterim
+      ? `This report is marked Interim and ${pendingTests.length} results are not in it yet.`
+      : `${pendingTests.length} results in this report are still pending from the laboratory.`;
+    sentences.push({
+      id: `briefing-${idx++}`,
+      kind: "HEADER",
+      text: pendingText,
+      verified: true,
+    });
+  }
 
   // 3. Honest Unreadable Content First: Scanned pages and skipped rows notice
   const scannedText = buildScannedPagesSentence(scannedPages);
@@ -147,7 +173,7 @@ export function assembleBriefingSentences(
   sentences.push({
     id: `briefing-${idx++}`,
     kind: "COUNTS",
-    text: buildHeadlineCountsSentence(tests.length, abnormalTests.length, criticalTests.length),
+    text: buildHeadlineCountsSentence(tests.length, abnormalTests.length, criticalTests.length, pendingTests.length),
     verified: true,
   });
 

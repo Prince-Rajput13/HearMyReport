@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { AlertCircle, AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, FileText, Send } from "lucide-react";
 import Link from "next/link";
 import { useReportStore } from "@/store/useReportStore";
-import { TestResult } from "@/types/domain";
+import { computePartitionCounts, TestResult } from "@/types/domain";
 import { RangeBar } from "../ui/RangeBar";
 import { StatusPill } from "../ui/StatusPill";
 import { formatMedicalUnit } from "../ui/ResultCard";
@@ -33,18 +33,20 @@ export function ReportSidebar() {
 
   const criticalTests = tests.filter((t) => t.deviationLevel === "CRITICAL");
   const abnormalTests = tests.filter(
-    (t) => (t.status === "HIGH" || t.status === "LOW") && t.deviationLevel !== "CRITICAL"
+    (t) => (t.status === "HIGH" || t.status === "LOW" || t.status === "CONFLICT") && t.deviationLevel !== "CRITICAL"
   );
-  const normalTests = tests.filter((t) => t.status === "NORMAL");
 
-  const total = tests.length;
-  const inRangeCount = normalTests.length;
-  const outsideCount = abnormalTests.length;
+  const partition = computePartitionCounts(tests);
+  const total = partition.totalRead;
+  const inRangeCount = partition.inRange;
+  const outsideCount = partition.high + partition.low + partition.conflict + partition.qualitativeDiffers;
   const attentionCount = criticalTests.length;
+  const pendingCount = partition.pending;
 
   const inRangePct = total > 0 ? (inRangeCount / total) * 100 : 0;
   const outsidePct = total > 0 ? (outsideCount / total) * 100 : 0;
   const attentionPct = total > 0 ? (attentionCount / total) * 100 : 0;
+  const pendingPct = total > 0 ? (pendingCount / total) * 100 : 0;
 
   // Priority sorting: CRITICAL -> MARKED -> MODERATE -> MILD -> others
   const priorityOrder: Record<string, number> = {
@@ -115,9 +117,16 @@ export function ReportSidebar() {
                 title={`${attentionCount} test requires attention`}
               />
             )}
+            {pendingCount > 0 && (
+              <div
+                style={{ width: `${pendingPct}%` }}
+                className="bg-ink-muted/30 transition-all"
+                title={`${pendingCount} tests pending`}
+              />
+            )}
           </div>
 
-          <div className="flex items-center justify-between text-xs text-ink-muted pt-1">
+          <div className="flex items-center justify-between text-xs text-ink-muted pt-1 flex-wrap gap-y-1">
             <span className="flex items-center gap-1">
               <span className="w-2 h-2 rounded-full bg-teal shrink-0" />
               <strong className="font-num text-ink tabular-nums">{inRangeCount}</strong> in range
@@ -126,6 +135,12 @@ export function ReportSidebar() {
               <span className="w-2 h-2 rounded-full bg-rose shrink-0" />
               <strong className="font-num text-ink tabular-nums">{outsideCount}</strong> outside
             </span>
+            {pendingCount > 0 && (
+              <span className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full bg-ink-muted/50 shrink-0" />
+                <strong className="font-num text-ink tabular-nums">{pendingCount}</strong> pending
+              </span>
+            )}
             {attentionCount > 0 && (
               <span className="flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-garnet shrink-0" />

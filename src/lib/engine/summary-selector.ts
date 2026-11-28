@@ -1,4 +1,4 @@
-import { TestResult, UnparsedRow } from "@/types/domain";
+import { computePartitionCounts, TestResult, UnparsedRow } from "@/types/domain";
 import { formatMedicalUnit } from "@/components/ui/ResultCard";
 
 export interface SummaryReportInput {
@@ -27,6 +27,9 @@ export interface ReportSummaryView {
     within: number;
     noRange: number;
     critical: number;
+    conflict: number;
+    qualitativeDiffers: number;
+    pending: number;
   };
 }
 
@@ -170,11 +173,18 @@ export function buildSummary(input: SummaryReportInput): ReportSummaryView {
     couldntRead,
     validTests,
     counts: {
-      total: validTests.length,
-      outside: outsideTests.length,
-      within: normalTests.length,
-      noRange: noRangeTests.length,
+      total: computePartitionCounts(validTests).totalRead,
+      outside:
+        computePartitionCounts(validTests).high +
+        computePartitionCounts(validTests).low +
+        computePartitionCounts(validTests).conflict +
+        computePartitionCounts(validTests).qualitativeDiffers,
+      within: computePartitionCounts(validTests).inRange,
+      noRange: computePartitionCounts(validTests).noRangePrinted,
       critical: criticalTests.length,
+      conflict: computePartitionCounts(validTests).conflict,
+      qualitativeDiffers: computePartitionCounts(validTests).qualitativeDiffers,
+      pending: computePartitionCounts(validTests).pending,
     },
   };
 }

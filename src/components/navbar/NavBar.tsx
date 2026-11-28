@@ -1,6 +1,7 @@
 "use client";
 
 import { signOut, useSession } from "@/lib/auth-client";
+import { sharedAudioController } from "@/lib/voice/audio-controller";
 import { useReportStore } from "@/store/useReportStore";
 import { LogOut } from "lucide-react";
 import Link from "next/link";
@@ -32,11 +33,17 @@ export function NavBar() {
   ];
 
   const handleSignOut = async () => {
+    sharedAudioController.stopAll();
     try {
       await signOut();
     } catch {}
     setDemoMode(false);
     resetAll();
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.removeItem("reportvoice-client-store");
+      } catch {}
+    }
     router.push("/login");
   };
 

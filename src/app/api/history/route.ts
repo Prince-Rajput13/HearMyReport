@@ -63,6 +63,9 @@ export async function GET() {
       return {
         id: sess.id,
         reportLabel: sess.reportLabel,
+        pdfFileName: sess.pdfFileName,
+        hasPdf: Boolean(sess.pdfBase64),
+        hasParsedReport: Boolean(sess.parsedReportJson),
         createdAt: sess.createdAt,
         items,
       };

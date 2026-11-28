@@ -2,11 +2,14 @@
 
 import { NavBar } from "@/components/navbar/NavBar";
 import { useSession } from "@/lib/auth-client";
+import { sharedAudioController } from "@/lib/voice/audio-controller";
 import { useReportStore } from "@/store/useReportStore";
 import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Download,
+  ExternalLink,
   FileText,
   Trash2,
   Volume2,
@@ -35,6 +38,9 @@ interface HistorySessionItem {
 interface HistoryReportSession {
   id: string;
   reportLabel: string;
+  pdfFileName?: string | null;
+  hasPdf?: boolean;
+  hasParsedReport?: boolean;
   createdAt: string;
   items: HistorySessionItem[];
 }
@@ -42,11 +48,13 @@ interface HistoryReportSession {
 export default function HistoryPage() {
   const router = useRouter();
   const { data: session, isPending: authPending } = useSession();
-  const { demoMode } = useReportStore();
+  const { demoMode, setSession } = useReportStore();
 
   const [sessions, setSessions] = useState<HistoryReportSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleting, setDeleting] = useState(false);
+  const [reopeningId, setReopeningId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [expandedSessions, setExpandedSessions] = useState<Record<string, boolean>>({});
 
@@ -100,6 +108,56 @@ export default function HistoryPage() {
     setDeleting(false);
   };
 
+  const handleOpenReport = async (sessionId: string) => {
+    setReopeningId(sessionId);
+    setStatusMessage(null);
+    try {
+      const res = await fetch(`/api/report/${sessionId}`);
+      const data = await res.json();
+      if (res.ok && data.sessionId) {
+        setSession({
+          sessionId: data.sessionId,
+          reportLabel: data.reportLabel,
+          tests: data.tests || [],
+          unparsedRows: data.unparsedRows || [],
+          scannedPages: data.scannedPages || [],
+          briefingSentences: data.briefing || [],
+          associateAlert: data.associateAlert || null,
+        });
+        router.push("/report");
+        return;
+      }
+      setStatusMessage(data.error || "Could not reopen report.");
+    } catch {
+      setStatusMessage("Failed to reopen report session.");
+    } finally {
+      setReopeningId(null);
+    }
+  };
+
+  const handleDeleteSession = async (e: React.MouseEvent, sessionId: string) => {
+    e.stopPropagation();
+    if (!confirm("Are you sure you want to delete this report session and its saved PDF?")) {
+      return;
+    }
+    setDeletingId(sessionId);
+    setStatusMessage(null);
+    try {
+      const res = await fetch(`/api/report/${sessionId}`, { method: "DELETE" });
+      const data = await res.json();
+      if (res.ok) {
+        setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+        setStatusMessage("Report deleted successfully.");
+      } else {
+        setStatusMessage(data.error || "Failed to delete report.");
+      }
+    } catch {
+      setStatusMessage("Failed to delete report.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
   const handleReplay = async (text: string) => {
     try {
       const res = await fetch("/api/tts/replay", {
@@ -109,37 +167,12 @@ export default function HistoryPage() {
       });
       const data = await res.json();
       if (data.clipId) {
-        new Audio(`/api/tts/clip/${data.clipId}`).play().catch(() => {});
+        sharedAudioController.playClip(`/api/tts/clip/${data.clipId}`, text);
       } else {
-        speakFallback(text);
+        sharedAudioController.playSpeech(text);
       }
     } catch (e) {
-      speakFallback(text);
-    }
-  };
-
-  const speakFallback = (text: string) => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      const utt = new SpeechSynthesisUtterance(text);
-      utt.rate = 0.94;
-      utt.pitch = 1.02;
-      utt.lang = "en-IN";
-
-      const voices = window.speechSynthesis.getVoices();
-      const preferredNames = ["Google UK English Female", "Samantha", "Veena", "Karen", "Moira", "Fiona"];
-      let selectedVoice = voices.find((v) =>
-        preferredNames.some((name) => v.name.toLowerCase().includes(name.toLowerCase()))
-      );
-      if (!selectedVoice) {
-        selectedVoice = voices.find(
-          (v) =>
-            v.lang.startsWith("en") &&
-            (v.name.toLowerCase().includes("female") || v.name.toLowerCase().includes("woman"))
-        );
-      }
-      if (selectedVoice) utt.voice = selectedVoice;
-      window.speechSynthesis.speak(utt);
+      sharedAudioController.playSpeech(text);
     }
   };
 
@@ -243,11 +276,46 @@ export default function HistoryPage() {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-3 self-start sm:self-auto">
-                      <span className="text-xs text-ink-muted">
-                        {briefingItems.length} spoken lines · {qaItems.length} questions
-                      </span>
-                      <div className="w-7 h-7 rounded-control bg-cream flex items-center justify-center text-ink-muted border border-line">
+                    <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenReport(sess.id);
+                        }}
+                        disabled={reopeningId === sess.id}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-control text-xs font-semibold bg-teal text-cream hover:opacity-90 transition-opacity cursor-pointer focus-visible:outline-teal"
+                        title="Reopen report in briefing view"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>{reopeningId === sess.id ? "Opening..." : "Open report"}</span>
+                      </button>
+
+                      {sess.hasPdf && (
+                        <a
+                          href={`/api/report/${sess.id}/download`}
+                          onClick={(e) => e.stopPropagation()}
+                          download={sess.pdfFileName || "report.pdf"}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-control text-xs font-semibold bg-cream hover:bg-line/40 text-ink border border-line transition-colors cursor-pointer focus-visible:outline-teal"
+                          title="Download original uploaded PDF"
+                        >
+                          <Download className="w-3.5 h-3.5 text-ink-muted" />
+                          <span>PDF</span>
+                        </a>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteSession(e, sess.id)}
+                        disabled={deletingId === sess.id}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-control text-xs font-semibold text-rose hover:bg-rose-tint border border-line transition-colors cursor-pointer focus-visible:outline-teal"
+                        title="Delete this report"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span className="sr-only sm:not-sr-only">{deletingId === sess.id ? "..." : "Delete"}</span>
+                      </button>
+
+                      <div className="w-7 h-7 rounded-control bg-cream flex items-center justify-center text-ink-muted border border-line ml-1">
                         {isExpanded ? (
                           <ChevronUp className="w-4 h-4" />
                         ) : (

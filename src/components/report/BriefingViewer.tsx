@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { AlertCircle, ChevronDown, ChevronRight, Info, RotateCcw, ShieldCheck } from "lucide-react";
+import { sharedAudioController } from "@/lib/voice/audio-controller";
 import { useReportStore } from "@/store/useReportStore";
 import { BriefingSentence, TestResult } from "@/types/domain";
 import { AlertSheet } from "../ui/AlertSheet";
@@ -27,8 +28,9 @@ export function BriefingViewer() {
 
   const activeSentence = briefingSentences[currentSentenceIndex];
 
-  // Replay sentence helper
+  // Replay sentence helper with single audio controller cancellation
   const handleReplaySentence = (sentence: BriefingSentence) => {
+    sharedAudioController.stopAll();
     const idx = briefingSentences.findIndex((s) => s.id === sentence.id);
     if (idx !== -1) {
       setSentenceIndex(idx);

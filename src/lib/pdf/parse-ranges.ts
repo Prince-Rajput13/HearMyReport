@@ -50,6 +50,12 @@ export function getBucketAgeSpan(bucket: AgeBucket): { min: number; max: number 
 // Parse reference range string into structured ParsedReferenceRange
 export function parseReferenceRange(rawRange: string): ParsedReferenceRange {
   const clean = rawRange.trim();
+  if (!clean) {
+    return {
+      kind: "UNSPECIFIED",
+      rawText: "",
+    };
+  }
 
   // 1. Age-banded check
   const ageBands = parseAgeBands(clean);
@@ -61,75 +67,113 @@ export function parseReferenceRange(rawRange: string): ParsedReferenceRange {
     };
   }
 
-  // 2. Categorical multi-line ranges (Indian pathology standard: Desirable, Optimal, Sufficiency, Normal, Adult)
-  const catRegex = /\b(Desirable|Optimal|Sufficiency|Normal|Adult)\s*:\s*([<>]?\s*[\d.]+(?:\s*(?:-|to)\s*[\d.]+)?)/i;
-  const catMatch = clean.match(catRegex);
-  if (catMatch) {
-    const bandText = catMatch[2].trim();
-    const lessMatch = bandText.match(/^(?:<|<=|less\s+than)\s*([\d.]+)/i);
-    if (lessMatch) {
-      const limit = parseFloat(lessMatch[1]);
-      if (!isNaN(limit)) {
-        return {
-          kind: "LESS_THAN",
-          limit,
-          rawText: clean,
-        };
+  // 2. Multi-tier reference intervals (Indian pathology standard: Desirable, Optimal, Normal, Non-diabetic, Sufficiency, Adult, etc.)
+  // Never merge numbers from different tiers. Select headline range ONLY from a preferred tier.
+  const tierPatterns = [
+    { label: "Optimal", regex: /\bOptimal\s*:\s*([<>]?=?\s*[\d.]+(?:\s*(?:-|to)\s*[\d.]+)?)/i },
+    { label: "Desirable", regex: /\bDesirable\s*:\s*([<>]?=?\s*[\d.]+(?:\s*(?:-|to)\s*[\d.]+)?)/i },
+    { label: "Normal", regex: /\bNormal\s*:\s*([<>]?=?\s*[\d.]+(?:\s*(?:-|to)\s*[\d.]+)?)/i },
+    { label: "Non-diabetic", regex: /\b(?:Non-?diabetic|Target)\s*:\s*([<>]?=?\s*[\d.]+(?:\s*(?:-|to)\s*[\d.]+)?)/i },
+    { label: "Sufficiency", regex: /\bSufficiency\s*:\s*([<>]?=?\s*[\d.]+(?:\s*(?:-|to)\s*[\d.]+)?)/i },
+    { label: "Adult", regex: /\bAdult(?:s)?\s*:\s*([<>]?=?\s*[\d.]+(?:\s*(?:-|to)\s*[\d.]+)?)/i },
+  ];
+
+  for (const tier of tierPatterns) {
+    const match = clean.match(tier.regex);
+    if (match) {
+      const bandText = match[1].trim();
+      const lessMatch = bandText.match(/^(?:<=?|less\s+than|up\s+to|upto)\s*([\d.]+)/i);
+      if (lessMatch) {
+        const limit = parseFloat(lessMatch[1]);
+        const isStrict = !bandText.includes("<=") && !bandText.toLowerCase().includes("up to");
+        if (!isNaN(limit)) {
+          return {
+            kind: "LESS_THAN",
+            limit,
+            isStrict,
+            tierLabel: tier.label,
+            rawText: clean,
+          };
+        }
       }
-    }
-    const greaterMatch = bandText.match(/^(?:>|>=|greater\s+than)\s*([\d.]+)/i);
-    if (greaterMatch) {
-      const limit = parseFloat(greaterMatch[1]);
-      if (!isNaN(limit)) {
-        return {
-          kind: "GREATER_THAN",
-          limit,
-          rawText: clean,
-        };
+      const greaterMatch = bandText.match(/^(?:>=?|greater\s+than)\s*([\d.]+)/i);
+      if (greaterMatch) {
+        const limit = parseFloat(greaterMatch[1]);
+        const isStrict = !bandText.includes(">=");
+        if (!isNaN(limit)) {
+          return {
+            kind: "GREATER_THAN",
+            limit,
+            isStrict,
+            tierLabel: tier.label,
+            rawText: clean,
+          };
+        }
       }
-    }
-    const twoSidedMatch = bandText.match(/^([\d.]+)\s*(?:-|to)\s*([\d.]+)/i);
-    if (twoSidedMatch) {
-      const low = parseFloat(twoSidedMatch[1]);
-      const high = parseFloat(twoSidedMatch[2]);
-      if (!isNaN(low) && !isNaN(high)) {
-        return {
-          kind: "TWO_SIDED",
-          low,
-          high,
-          rawText: clean,
-        };
+      const twoSidedMatch = bandText.match(/^([\d.]+)\s*(?:-|to)\s*([\d.]+)/i);
+      if (twoSidedMatch) {
+        const low = parseFloat(twoSidedMatch[1]);
+        const high = parseFloat(twoSidedMatch[2]);
+        if (!isNaN(low) && !isNaN(high)) {
+          return {
+            kind: "TWO_SIDED",
+            low,
+            high,
+            tierLabel: tier.label,
+            rawText: clean,
+          };
+        }
       }
     }
   }
 
-  // 3. Less-than bounds: "< 200", "<= 5.7", "Less than 100"
-  const lessThanMatch = clean.match(/^(?:<|<=|less\s+than)\s*([\d.]+)/i);
-  if (lessThanMatch) {
-    const limit = parseFloat(lessThanMatch[1]);
-    if (!isNaN(limit)) {
-      return {
-        kind: "LESS_THAN",
-        limit,
-        rawText: clean,
-      };
-    }
-  }
-
-  // 4. Greater-than bounds: "> 40", ">= 60", "Greater than 50"
-  const greaterThanMatch = clean.match(/^(?:>|>=|greater\s+than)\s*([\d.]+)/i);
-  if (greaterThanMatch) {
-    const limit = parseFloat(greaterThanMatch[1]);
+  // 3. One-sided High tier (e.g. "High: >60.0" or "High: > 240")
+  const highTierMatch = clean.match(/\bHigh\s*:\s*>([=]?)\s*([\d.]+)/i);
+  if (highTierMatch && !clean.toLowerCase().includes("desirable") && !clean.toLowerCase().includes("normal")) {
+    const limit = parseFloat(highTierMatch[2]);
+    const isStrict = highTierMatch[1] !== "=";
     if (!isNaN(limit)) {
       return {
         kind: "GREATER_THAN",
         limit,
+        isStrict,
+        tierLabel: "High",
         rawText: clean,
       };
     }
   }
 
-  // 5. Two-sided numeric bounds: "0.7 - 1.2", "11.5 to 16.0", "3.5-5.1"
+  // 4. Standalone less-than bounds: "< 200", "<= 5.7", "Less than 100", "Up to 5.0", "<1.00"
+  const lessThanMatch = clean.match(/^(?:<=?|less\s+than|up\s*to|upto)\s*([\d.]+)/i);
+  if (lessThanMatch) {
+    const limit = parseFloat(lessThanMatch[1]);
+    const isStrict = !clean.startsWith("<=") && !clean.toLowerCase().startsWith("up");
+    if (!isNaN(limit)) {
+      return {
+        kind: "LESS_THAN",
+        limit,
+        isStrict,
+        rawText: clean,
+      };
+    }
+  }
+
+  // 5. Standalone greater-than bounds: "> 40", ">= 60", "Greater than 50", ">60.0"
+  const greaterThanMatch = clean.match(/^(?:>=?|greater\s+than)\s*([\d.]+)/i);
+  if (greaterThanMatch) {
+    const limit = parseFloat(greaterThanMatch[1]);
+    const isStrict = !clean.startsWith(">=");
+    if (!isNaN(limit)) {
+      return {
+        kind: "GREATER_THAN",
+        limit,
+        isStrict,
+        rawText: clean,
+      };
+    }
+  }
+
+  // 6. Two-sided numeric bounds: "0.7 - 1.2", "11.5 to 16.0", "3.5-5.1", "46 - 174", "150000 - 410000"
   const twoSidedMatch = clean.match(/^([\d.]+)\s*(?:-|to)\s*([\d.]+)/i);
   if (twoSidedMatch) {
     const low = parseFloat(twoSidedMatch[1]);
@@ -144,8 +188,8 @@ export function parseReferenceRange(rawRange: string): ParsedReferenceRange {
     }
   }
 
-  // 6. Qualitative bounds: "Negative", "Nil", "Non-Reactive", "Normal", "Absent"
-  const qualRegex = /^(negative|nil|non-reactive|normal|absent|positive|reactive)/i;
+  // 7. Qualitative bounds: "Negative", "Nil", "Non-Reactive", "Normal", "Absent", "Clear"
+  const qualRegex = /^(negative|nil|non-reactive|non reactive|normal|absent|clear|positive|reactive)/i;
   const qualMatch = clean.match(qualRegex);
   if (qualMatch) {
     return {
@@ -161,7 +205,7 @@ export function parseReferenceRange(rawRange: string): ParsedReferenceRange {
   };
 }
 
-// Deterministic status evaluator
+// Deterministic status evaluator respecting strict/inclusive bounds, tiered intervals & conflict detection
 export function evaluateTestStatus(
   value: number | string,
   numericValue: number | null,
@@ -169,114 +213,200 @@ export function evaluateTestStatus(
   ageBucket: AgeBucket,
   reportFlag?: string | null
 ): { status: TestStatus; ageStraddleNote?: string } {
-  // 1. Explicit report critical / abnormal flags (Latin H/L, Greek Capital Eta Η \u0397, HIGH/LOW)
-  if (reportFlag) {
-    const flagUpper = reportFlag.toUpperCase().trim();
-    if (flagUpper === "H" || flagUpper === "HIGH" || flagUpper === "\u0397" || flagUpper === "Η") {
-      return { status: "HIGH" };
-    }
-    if (flagUpper === "L" || flagUpper === "LOW") {
-      return { status: "LOW" };
-    }
+  // Pending results check
+  const valStr = String(value ?? "").trim();
+  if (
+    !valStr ||
+    /^(?:pending|result\/?s?\s+to\s+follow|sample\s+received|in\s+process|--|-|n\/a)$/i.test(valStr)
+  ) {
+    return { status: "RESULT_PENDING" };
   }
 
-  // 2. Age-banded range evaluation
+  // Parse comparator from value string if present (e.g. "< 148", "> 60")
+  const valueComparatorMatch = valStr.match(/^([<>]=?)\s*([\d.]+)/);
+  const valueCompOp = valueComparatorMatch ? valueComparatorMatch[1] : null;
+  const effectiveNum = numericValue ?? (valueComparatorMatch ? parseFloat(valueComparatorMatch[2]) : null);
+
+  let rangeEvaluatedStatus: TestStatus = "UNSPECIFIED";
+  let ageNote: string | undefined;
+
+  // 1. Age-banded range evaluation
   if (parsedRange.kind === "AGE_BANDED" && parsedRange.ageBands && parsedRange.ageBands.length > 0) {
     const bucketSpan = getBucketAgeSpan(ageBucket);
-
-    // Find which bands overlap with user's bucket
     const overlappingBands = parsedRange.ageBands.filter(
       (band) => Math.max(band.minAge, bucketSpan.min) <= Math.min(band.maxAge, bucketSpan.max)
     );
 
-    // If bucket straddles boundary across 2+ bands
     if (overlappingBands.length > 1) {
-      return {
-        status: "UNSPECIFIED",
-        ageStraddleNote: `Your age group (${bucketSpan.min} to ${bucketSpan.max}) spans multiple normal ranges printed on the report, so your doctor will interpret it for your specific age.`,
-      };
-    }
-
-    if (overlappingBands.length === 1 && numericValue !== null) {
+      rangeEvaluatedStatus = "UNSPECIFIED";
+      ageNote = `Your age group (${bucketSpan.min} to ${bucketSpan.max}) spans multiple normal ranges printed on the report, so your doctor will interpret it for your specific age.`;
+    } else if (overlappingBands.length === 1 && effectiveNum !== null) {
       const activeBand = overlappingBands[0];
-      if (numericValue < activeBand.low) {
-        return { status: "LOW" };
+      if (effectiveNum < activeBand.low) {
+        rangeEvaluatedStatus = "LOW";
+      } else if (effectiveNum > activeBand.high) {
+        rangeEvaluatedStatus = "HIGH";
+      } else {
+        rangeEvaluatedStatus = "NORMAL";
       }
-      if (numericValue > activeBand.high) {
-        return { status: "HIGH" };
-      }
-      return { status: "NORMAL" };
+    } else {
+      rangeEvaluatedStatus = "UNSPECIFIED";
+      ageNote = "Reference ranges for this test vary with age; your doctor will interpret it for your exact age.";
     }
-
-    return {
-      status: "UNSPECIFIED",
-      ageStraddleNote: "Reference ranges for this test vary with age; your doctor will interpret it for your exact age.",
-    };
   }
 
-  // 3. Two-sided numeric range
+  // 2. Multi-tier Vitamin D / Deficiency specific check
+  if (rangeEvaluatedStatus === "UNSPECIFIED" && effectiveNum !== null && parsedRange.rawText) {
+    const defMatch = parsedRange.rawText.match(/\bDeficiency\s*:\s*<\s*([\d.]+)/i);
+    if (defMatch) {
+      const defLimit = parseFloat(defMatch[1]);
+      if (!isNaN(defLimit) && effectiveNum < defLimit) {
+        rangeEvaluatedStatus = "LOW";
+      }
+    }
+  }
+
+  // 3. Two-sided numeric range (inclusive bounds: low <= x <= high is NORMAL)
   if (
+    rangeEvaluatedStatus === "UNSPECIFIED" &&
     parsedRange.kind === "TWO_SIDED" &&
     parsedRange.low !== undefined &&
     parsedRange.high !== undefined &&
-    numericValue !== null
+    effectiveNum !== null
   ) {
-    if (numericValue < parsedRange.low) {
-      return { status: "LOW" };
+    // If value has a "< X" comparator like "< 148" where 148 <= low
+    if (valueCompOp && (valueCompOp === "<" || valueCompOp === "<=")) {
+      if (effectiveNum <= parsedRange.low) {
+        rangeEvaluatedStatus = "LOW";
+      } else if (effectiveNum > parsedRange.high) {
+        rangeEvaluatedStatus = "HIGH";
+      } else {
+        rangeEvaluatedStatus = "NORMAL";
+      }
+    } else if (effectiveNum < parsedRange.low) {
+      rangeEvaluatedStatus = "LOW";
+    } else if (effectiveNum > parsedRange.high) {
+      rangeEvaluatedStatus = "HIGH";
+    } else {
+      rangeEvaluatedStatus = "NORMAL";
     }
-    if (numericValue > parsedRange.high) {
-      return { status: "HIGH" };
-    }
-    return { status: "NORMAL" };
   }
 
-  // 4. One-sided less-than range (< limit)
-  if (parsedRange.kind === "LESS_THAN" && parsedRange.limit !== undefined && numericValue !== null) {
-    if (numericValue > parsedRange.limit) {
-      return { status: "HIGH" };
+  // 4. One-sided less-than range (< limit or <= limit)
+  if (
+    rangeEvaluatedStatus === "UNSPECIFIED" &&
+    parsedRange.kind === "LESS_THAN" &&
+    parsedRange.limit !== undefined &&
+    effectiveNum !== null
+  ) {
+    // Strict inequality: 1.00 against <1.00 is NOT normal (1.00 >= 1.00 is HIGH)
+    if (parsedRange.isStrict) {
+      if (effectiveNum >= parsedRange.limit) {
+        rangeEvaluatedStatus = "HIGH";
+      } else {
+        rangeEvaluatedStatus = "NORMAL";
+      }
+    } else {
+      // Inclusive inequality: <= limit is NORMAL
+      if (effectiveNum > parsedRange.limit) {
+        rangeEvaluatedStatus = "HIGH";
+      } else {
+        rangeEvaluatedStatus = "NORMAL";
+      }
     }
-    return { status: "NORMAL" };
   }
 
-  // 5. One-sided greater-than range (> limit)
-  if (parsedRange.kind === "GREATER_THAN" && parsedRange.limit !== undefined && numericValue !== null) {
-    if (numericValue < parsedRange.limit) {
-      return { status: "LOW" };
+  // 5. One-sided greater-than range (> limit or >= limit)
+  if (
+    rangeEvaluatedStatus === "UNSPECIFIED" &&
+    parsedRange.kind === "GREATER_THAN" &&
+    parsedRange.limit !== undefined &&
+    effectiveNum !== null
+  ) {
+    // If range tier is explicitly "High: > 60.0", values <= 60.0 are NOT HIGH (they are NORMAL)
+    if (parsedRange.tierLabel === "High") {
+      if (parsedRange.isStrict) {
+        if (effectiveNum > parsedRange.limit) {
+          rangeEvaluatedStatus = "HIGH";
+        } else {
+          rangeEvaluatedStatus = "NORMAL";
+        }
+      } else {
+        if (effectiveNum >= parsedRange.limit) {
+          rangeEvaluatedStatus = "HIGH";
+        } else {
+          rangeEvaluatedStatus = "NORMAL";
+        }
+      }
+    } else {
+      // Standard greater than (e.g. minimum desired bound like HDL > 40)
+      if (parsedRange.isStrict) {
+        if (effectiveNum <= parsedRange.limit) {
+          rangeEvaluatedStatus = "LOW";
+        } else {
+          rangeEvaluatedStatus = "NORMAL";
+        }
+      } else {
+        if (effectiveNum < parsedRange.limit) {
+          rangeEvaluatedStatus = "LOW";
+        } else {
+          rangeEvaluatedStatus = "NORMAL";
+        }
+      }
     }
-    return { status: "NORMAL" };
   }
 
-  // 6. Qualitative range
-  if (parsedRange.kind === "QUALITATIVE" && parsedRange.expectedText) {
-    const valStr = String(value).toLowerCase().trim();
+  // 6. Qualitative bounds (categorical comparisons vs numeric counts)
+  if (rangeEvaluatedStatus === "UNSPECIFIED" && parsedRange.kind === "QUALITATIVE" && parsedRange.expectedText) {
+    const cleanVal = valStr.toLowerCase().replace(/['"]/g, "").trim();
     const expected = parsedRange.expectedText.toLowerCase();
 
-    if (valStr === expected) {
-      return { status: "NORMAL" };
-    }
-    // If expected is negative/nil/absent/non-reactive and value is positive/present/1+/reactive
-    if (
-      (expected === "negative" || expected === "nil" || expected === "absent" || expected === "non-reactive") &&
-      (valStr.includes("positive") || valStr.includes("+") || valStr.includes("reactive") || valStr.includes("present"))
+    // Check if value is a numeric count range like "1-2", "1-2 /hpf", "0-1"
+    const isCountRange = /^(\d+\s*-\s*\d+|\d+)\s*(?:\/.*)?$/.test(cleanVal);
+    if (isCountRange) {
+      // Counts against categorical expected (e.g. 1-2 vs Absent) evaluate as UNSPECIFIED
+      rangeEvaluatedStatus = "UNSPECIFIED";
+    } else if (cleanVal === expected) {
+      rangeEvaluatedStatus = "NORMAL";
+    } else if (
+      (expected === "negative" || expected === "nil" || expected === "absent" || expected === "non-reactive" || expected === "non reactive") &&
+      (cleanVal.includes("positive") || cleanVal.includes("+") || cleanVal.includes("reactive") || cleanVal.includes("present"))
     ) {
-      return { status: "HIGH" };
-    }
-    // If expected is positive/present and value is negative/absent
-    if (
+      rangeEvaluatedStatus = "HIGH";
+    } else if (
       (expected === "positive" || expected === "present" || expected === "reactive") &&
-      (valStr.includes("negative") || valStr.includes("absent") || valStr.includes("nil") || valStr.includes("non-reactive"))
+      (cleanVal.includes("negative") || cleanVal.includes("absent") || cleanVal.includes("nil") || cleanVal.includes("non-reactive") || cleanVal.includes("non reactive"))
     ) {
-      return { status: "LOW" };
+      rangeEvaluatedStatus = "LOW";
+    } else {
+      rangeEvaluatedStatus = "UNSPECIFIED";
     }
-    return { status: "UNSPECIFIED" };
   }
 
-  // Fallback: If report flag is present
+  // 7. Reconcile printed report flag with evaluated status & detect CONFLICT
+  let normalizedReportFlag: "HIGH" | "LOW" | null = null;
   if (reportFlag) {
-    const flagUpper = reportFlag.toUpperCase();
-    if (flagUpper.includes("H") || flagUpper.includes("\u0397")) return { status: "HIGH" };
-    if (flagUpper.includes("L")) return { status: "LOW" };
+    const f = reportFlag.toUpperCase().trim();
+    if (f === "H" || f === "HIGH" || f === "\u0397" || f === "Η" || f === "*" || f === "CRITICAL" || f === "A") {
+      normalizedReportFlag = "HIGH";
+    } else if (f === "L" || f === "LOW") {
+      normalizedReportFlag = "LOW";
+    }
   }
 
-  return { status: "UNSPECIFIED" };
+  if (normalizedReportFlag) {
+    // If printed flag and calculated range status disagree directly, flag as CONFLICT
+    if (
+      (normalizedReportFlag === "HIGH" && rangeEvaluatedStatus === "LOW") ||
+      (normalizedReportFlag === "LOW" && rangeEvaluatedStatus === "HIGH") ||
+      (normalizedReportFlag === "HIGH" && rangeEvaluatedStatus === "NORMAL") ||
+      (normalizedReportFlag === "LOW" && rangeEvaluatedStatus === "NORMAL")
+    ) {
+      return { status: "CONFLICT", ageStraddleNote: ageNote };
+    }
+    return { status: normalizedReportFlag, ageStraddleNote: ageNote };
+  }
+
+  // When no printed flag is present, use rangeEvaluatedStatus
+  return { status: rangeEvaluatedStatus, ageStraddleNote: ageNote };
 }

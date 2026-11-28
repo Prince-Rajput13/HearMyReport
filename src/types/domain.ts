@@ -40,9 +40,69 @@ export interface ParsedReferenceRange {
   low?: number;
   high?: number;
   limit?: number;
+  isStrict?: boolean;
+  tierLabel?: string;
   expectedText?: string;
   ageBands?: AgeBand[];
   rawText: string;
+}
+
+export interface ReportPartitionCounts {
+  totalRead: number;
+  inRange: number;
+  high: number;
+  low: number;
+  conflict: number;
+  qualitativeDiffers: number;
+  noRangePrinted: number;
+  pending: number;
+}
+
+export function computePartitionCounts(tests: TestResult[]): ReportPartitionCounts {
+  let inRange = 0;
+  let high = 0;
+  let low = 0;
+  let conflict = 0;
+  let qualitativeDiffers = 0;
+  let noRangePrinted = 0;
+  let pending = 0;
+
+  for (const t of tests) {
+    if (t.status === "RESULT_PENDING") {
+      pending++;
+    } else if (t.status === "CONFLICT") {
+      conflict++;
+    } else if (t.status === "HIGH") {
+      if (t.parsedRange?.kind === "QUALITATIVE") {
+        qualitativeDiffers++;
+      } else {
+        high++;
+      }
+    } else if (t.status === "LOW") {
+      if (t.parsedRange?.kind === "QUALITATIVE") {
+        qualitativeDiffers++;
+      } else {
+        low++;
+      }
+    } else if (t.status === "NORMAL") {
+      inRange++;
+    } else {
+      // UNSPECIFIED
+      noRangePrinted++;
+    }
+  }
+
+  const totalRead = tests.length;
+  return {
+    totalRead,
+    inRange,
+    high,
+    low,
+    conflict,
+    qualitativeDiffers,
+    noRangePrinted,
+    pending,
+  };
 }
 
 export interface TestResult {

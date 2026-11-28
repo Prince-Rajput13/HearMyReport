@@ -84,6 +84,9 @@ export const reportSessions = pgTable("reportSessions", {
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
   reportLabel: text("reportLabel").notNull(),
+  pdfFileName: text("pdfFileName"),
+  pdfBase64: text("pdfBase64"),
+  parsedReportJson: text("parsedReportJson"),
   createdAt: timestamp("createdAt").notNull().defaultNow(),
 });
 
