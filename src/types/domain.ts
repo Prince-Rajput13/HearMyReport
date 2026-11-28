@@ -1,8 +1,23 @@
-export type TestStatus = "HIGH" | "LOW" | "NORMAL" | "UNSPECIFIED";
+export type TestStatus =
+  | "HIGH"
+  | "LOW"
+  | "NORMAL"
+  | "UNSPECIFIED"
+  | "RESULT_PENDING"
+  | "CONFLICT";
 
 export type DeviationLevel = "MILD" | "MODERATE" | "MARKED" | "CRITICAL";
 
 export type AgeBucket = "18-30" | "31-45" | "46-60" | "61-75" | "76+";
+
+export interface ReportMetadata {
+  ageYears?: number;
+  ageMonths?: number;
+  sex?: "Male" | "Female" | "Other";
+  collectionDate?: string;
+  reportDate?: string;
+  status?: "Interim" | "Final";
+}
 
 export interface AgeBand {
   minAge: number;
@@ -82,6 +97,7 @@ export interface ActiveSession {
   userId: string;
   ageBucket: AgeBucket;
   reportLabel: string;
+  metadata?: ReportMetadata;
   tests: TestResult[];
   unparsedRows: UnparsedRow[];
   scannedPages: number[];

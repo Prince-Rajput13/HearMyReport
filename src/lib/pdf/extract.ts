@@ -3,8 +3,138 @@ import * as path from "path";
 import * as url from "url";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import { computeDeviationLevel } from "../../config/clinical-rules";
-import { AgeBucket, TestResult, UnparsedRow } from "../../types/domain";
+import { AgeBucket, ReportMetadata, TestResult, UnparsedRow } from "../../types/domain";
 import { evaluateTestStatus, parseReferenceRange } from "./parse-ranges";
+
+// Remap Microsoft Print-to-PDF Private Use Area Unicode (U+F020..U+F0FF) to ASCII
+export function remapPrivateUseChars(str: string): string {
+  let out = "";
+  for (let i = 0; i < str.length; i++) {
+    const code = str.charCodeAt(i);
+    if (code >= 0xf020 && code <= 0xf0ff) {
+      out += String.fromCharCode(code - 0xf000);
+    } else {
+      out += str[i];
+    }
+  }
+  return out;
+}
+
+export const HEADER_PATTERNS = [
+  /\bpatient\s+information\b/i,
+  /\bsample\s+information\b/i,
+  /\bclient\/location\s+information\b/i,
+  /\bpassport\s+no\b/i,
+  /\blaboratory\s+test\s+report\b/i,
+  /\bscan\s+qr\s+code\b/i,
+  /\breport\s+authenticity\b/i,
+  /\bname\s*[:]\s*/i,
+  /\blab\s*id\b/i,
+  /\blab\s*no\b/i,
+  /\bregistration\s+on\b/i,
+  /\bsex\s*\/\s*age\b/i,
+  /\bage\s*\/\s*sex\b/i,
+  /\bage\s*\/\s*gender\b/i,
+  /\bref\.?\s*id\b/i,
+  /\bref\.?\s*by\b/i,
+  /\bsample\s*type\b/i,
+  /\bcollected\s*(?:at|on)?\s*[:]/i,
+  /\breported\s*(?:at|on)?\s*[:]/i,
+  /\bprocess(?:ed)?\s*at\b/i,
+  /\bapproved\s*on\b/i,
+  /\bprinted\s*on\b/i,
+  /\ba\/c\s*status\b/i,
+  /\breport\s*status\b/i,
+  /\bproduction\s*test\s*collection\b/i,
+  /\bnational\s*reference\s*laboratory\b/i,
+  /\bsector\s*-\s*18\b/i,
+  /\brohini\b/i,
+  /\bdelhi\s*110085\b/i,
+  /\btest\s+report\b/i,
+  /\bmc-2202\b/i,
+  /\blocation\s*:\b/i,
+];
+
+export const FOOTER_PATTERNS = [
+  /\bthis\s+is\s+an\s+electronically\s+authenticated\s+report\b/i,
+  /\b#\s*referred\s*test\b/i,
+  /\bpage\s+\d+\s+of\s+\d+\b/i,
+  /\b\*\*\*\s*end\s+of\s+report\s*\*\*\*/i,
+  /\bend\s+of\s+report\b/i,
+  /\bm\.d\.?\s+pathology\b/i,
+  /\bmd\s+path\b/i,
+  /\bpathologist\b/i,
+  /\bdr\.\s*[a-z]+/i,
+  /\bdr\.[a-z]+/i,
+  /\bdoctor\s+signature\b/i,
+  /\bverified\s+by\b/i,
+  /\btechnologist\b/i,
+  /\bconsultant\b/i,
+  /\bnot\s+valid\s+for\s+medico-legal\b/i,
+  /\bconditions\s+of\s+reporting\b/i,
+  /\b\*z\d+\*\b/i,
+];
+
+export function isHeaderLine(text: string, y: number, pageHeight: number): boolean {
+  if (y < pageHeight * 0.45) return false;
+  return HEADER_PATTERNS.some((p) => p.test(text));
+}
+
+export function isFooterLine(text: string, y: number, pageHeight: number): boolean {
+  if (y > pageHeight * 0.25) return false;
+  return FOOTER_PATTERNS.some((p) => p.test(text));
+}
+
+export function extractReportMetadata(rawLines: string[]): ReportMetadata {
+  const meta: ReportMetadata = { status: "Final" };
+  for (const line of rawLines) {
+    const clean = line.trim();
+
+    // Age
+    const ageMatch =
+      clean.match(
+        /\b(?:Age|Age\s*\/\s*Sex|Sex\s*\/\s*Age|Age\s*\/\s*Gender)\s*[:/]\s*(?:(?:Male|Female|M|F)\s*[/]\s*)?(\d+)\s*(?:Years?|Y|yrs?)\b/i
+      ) ||
+      clean.match(/\b(?:Male|Female)\s*\/\s*(\d+)\s*(?:Years?|Y|yrs?)\b/i) ||
+      clean.match(/\bAge\s*[:]\s*(\d+)\b/i);
+    if (ageMatch && !meta.ageYears) {
+      meta.ageYears = parseInt(ageMatch[1], 10);
+    }
+
+    // Sex
+    const sexMatch =
+      clean.match(/\b(?:Gender|Sex|Sex\s*\/\s*Age)\s*[:/]\s*(Male|Female)\b/i) ||
+      clean.match(/\b(Male|Female)\s*[/]\s*\d+\s*Y\b/i);
+    if (sexMatch && !meta.sex) {
+      meta.sex = sexMatch[1].toLowerCase() === "male" ? "Male" : "Female";
+    }
+
+    // Status (Interim vs Final)
+    if (
+      /\b(?:Report\s*Status|Status)\s*[:]\s*Interim\b/i.test(clean) ||
+      /\bInterim\s+Report\b/i.test(clean)
+    ) {
+      meta.status = "Interim";
+    }
+
+    // Collection Date
+    const collMatch = clean.match(
+      /\b(?:Collected\s*on|Collected\s*Date|Collected)\s*[:]\s*([0-9]{1,2}[-/][0-9]{1,2}[-/][0-9]{2,4}(?:\s+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?\s*(?:AM|PM)?)?|[0-9]{1,2}-[A-Za-z]{3}-[0-9]{4}(?:\s+[0-9]{1,2}:[0-9]{2})?)/i
+    );
+    if (collMatch && !meta.collectionDate) {
+      meta.collectionDate = collMatch[1].trim();
+    }
+
+    // Report Date
+    const repMatch = clean.match(
+      /\b(?:Reported\s*on|Report\s*Date|Reported)\s*[:]\s*([0-9]{1,2}[-/][0-9]{1,2}[-/][0-9]{2,4}(?:\s+[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?\s*(?:AM|PM)?)?|[0-9]{1,2}-[A-Za-z]{3}-[0-9]{4}(?:\s+[0-9]{1,2}:[0-9]{2})?)/i
+    );
+    if (repMatch && !meta.reportDate) {
+      meta.reportDate = repMatch[1].trim();
+    }
+  }
+  return meta;
+}
 
 // Configure workerSrc for Node.js / Next.js Turbopack compatibility
 if (typeof window === "undefined" && pdfjsLib.GlobalWorkerOptions) {
@@ -185,6 +315,7 @@ export interface PDFExtractResult {
   scannedPages: number[];
   isFullyScanned: boolean;
   totalPages: number;
+  metadata?: ReportMetadata;
 }
 
 export interface PDFExtractor {
@@ -208,8 +339,23 @@ export class DefaultPDFExtractor implements PDFExtractor {
     const unparsedRows: UnparsedRow[] = [];
     const scannedPages: number[] = [];
 
+    // Pre-pass: Scan all pages to extract document metadata deterministically
+    const allDocLines: string[] = [];
+    interface PageData {
+      pageNum: number;
+      pageWidth: number;
+      pageHeight: number;
+      items: RawTextItem[];
+      totalChars: number;
+      pageFullText: string;
+    }
+    const pagesData: PageData[] = [];
+
     for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
       const page = await doc.getPage(pageNum);
+      const viewport = page.getViewport({ scale: 1.0 });
+      const pageWidth = viewport.width;
+      const pageHeight = viewport.height;
       const textContent = await page.getTextContent();
       const rawItems = textContent.items as Array<{
         str: string;
@@ -218,8 +364,85 @@ export class DefaultPDFExtractor implements PDFExtractor {
         height: number;
       }>;
 
-      // Calculate total characters on this page
-      const totalChars = rawItems.reduce((acc, it) => acc + (it.str ? it.str.trim().length : 0), 0);
+      let totalChars = 0;
+      const items: RawTextItem[] = [];
+      const pageLinesMap = new Map<number, Array<{ str: string; x: number }>>();
+
+      for (const it of rawItems) {
+        // Step 1.a: Private-use area remap (U+F020..U+F0FF to ASCII)
+        const remapped = remapPrivateUseChars(it.str || "").trim();
+        if (!remapped) continue;
+        totalChars += remapped.length;
+
+        const t = it.transform;
+        // Step 1.b: Drop rotated or non-horizontal text (Sterling margin leaks)
+        const isRotated = Math.abs(t[1]) > 0.05 || Math.abs(t[2]) > 0.05 || t[0] <= 0;
+        // Step 1.b: Drop text smaller than 4pt
+        const fontSize = Math.hypot(t[0], t[1]);
+        const isTiny = fontSize < 4 || it.height < 4;
+        // Step 1.b: Drop text outside page box / margin margins
+        const x = t[4];
+        const y = t[5];
+        const isMargin = x < 15 || x > pageWidth - 15 || y < 15 || y > pageHeight - 15;
+
+        // Collect non-rotated items for document metadata extraction before stripping
+        if (!isRotated && !isMargin) {
+          let lineKey = Array.from(pageLinesMap.keys()).find((k) => Math.abs(k - y) <= 3.5);
+          if (lineKey === undefined) {
+            lineKey = y;
+            pageLinesMap.set(lineKey, []);
+          }
+          pageLinesMap.get(lineKey)!.push({ str: remapped, x });
+        }
+
+        if (isRotated || isTiny || isMargin) {
+          continue;
+        }
+
+        items.push({
+          str: remapped,
+          x,
+          y,
+          width: it.width,
+          height: it.height,
+        });
+      }
+
+      // Group into lines for document metadata
+      const sortedKeys = Array.from(pageLinesMap.keys()).sort((a, b) => b - a);
+      for (const k of sortedKeys) {
+        const lineItems = pageLinesMap.get(k)!;
+        lineItems.sort((a, b) => a.x - b.x);
+        allDocLines.push(lineItems.map((li) => li.str).join(" "));
+      }
+
+      const pageFullText = items.map((i) => i.str).join(" ");
+      pagesData.push({
+        pageNum,
+        pageWidth,
+        pageHeight,
+        items,
+        totalChars,
+        pageFullText,
+      });
+    }
+
+    // Step 1.d: Extract report metadata deterministically without leaking PII
+    const metadata = extractReportMetadata(allDocLines);
+
+    // Derive effective age bucket from metadata if available
+    let effectiveAgeBucket = ageBucket;
+    if (metadata.ageYears) {
+      const y = metadata.ageYears;
+      if (y <= 30) effectiveAgeBucket = "18-30";
+      else if (y <= 45) effectiveAgeBucket = "31-45";
+      else if (y <= 60) effectiveAgeBucket = "46-60";
+      else if (y <= 75) effectiveAgeBucket = "61-75";
+      else effectiveAgeBucket = "76+";
+    }
+
+    for (const pData of pagesData) {
+      const { pageNum, pageWidth, pageHeight, items, totalChars, pageFullText } = pData;
 
       // Scanned Detection: strictly mark SCANNED_UNSUPPORTED ONLY if < 40 characters
       if (totalChars < 40) {
@@ -228,24 +451,8 @@ export class DefaultPDFExtractor implements PDFExtractor {
       }
 
       // Check if instrument-only or chromatogram page
-      const pageFullText = rawItems.map((i) => i.str || "").join(" ");
       if (isInstrumentOrChromatogramPage(pageFullText)) {
         continue;
-      }
-
-      // Collect positional text items
-      const items: RawTextItem[] = [];
-      for (const it of rawItems) {
-        if (!it.str || it.str.trim().length === 0) continue;
-        const x = it.transform[4];
-        const y = it.transform[5];
-        items.push({
-          str: it.str.trim(),
-          x,
-          y,
-          width: it.width,
-          height: it.height,
-        });
       }
 
       // Group items into rows with 4pt y-tolerance
@@ -278,6 +485,14 @@ export class DefaultPDFExtractor implements PDFExtractor {
       for (let rIdx = 0; rIdx < rows.length; rIdx++) {
         const row = rows[rIdx];
         const lowerRowText = row.text.toLowerCase();
+
+        // Step 1.c: Header and footer stripping
+        if (isHeaderLine(row.text, row.y, pageHeight)) {
+          continue;
+        }
+        if (isFooterLine(row.text, row.y, pageHeight)) {
+          continue;
+        }
 
         // Detect column headers
         if (
@@ -354,7 +569,7 @@ export class DefaultPDFExtractor implements PDFExtractor {
         if (testName.length >= 2 && rawResult.length > 0) {
           // Commit previous pending if any
           if (pendingTestResult && pendingTestResult.name) {
-            finalizeTest(pendingTestResult, ageBucket, pageNum, tests);
+            finalizeTest(pendingTestResult, effectiveAgeBucket, pageNum, tests);
             pendingTestResult = null;
           }
 
@@ -393,14 +608,14 @@ export class DefaultPDFExtractor implements PDFExtractor {
             continue;
           }
 
-          finalizeTest(pendingTestResult, ageBucket, pageNum, tests);
+          finalizeTest(pendingTestResult, effectiveAgeBucket, pageNum, tests);
           pendingTestResult = null;
         }
       }
 
       // Finalize last row if still pending
       if (pendingTestResult && pendingTestResult.name) {
-        finalizeTest(pendingTestResult, ageBucket, pageNum, tests);
+        finalizeTest(pendingTestResult, effectiveAgeBucket, pageNum, tests);
         pendingTestResult = null;
       }
 
@@ -444,7 +659,7 @@ export class DefaultPDFExtractor implements PDFExtractor {
                   height: 12,
                 },
               };
-              finalizeTest(candidate, ageBucket, pageNum, tests);
+              finalizeTest(candidate, effectiveAgeBucket, pageNum, tests);
             }
           }
         }
@@ -459,6 +674,7 @@ export class DefaultPDFExtractor implements PDFExtractor {
       scannedPages,
       isFullyScanned,
       totalPages,
+      metadata,
     };
   }
 }
