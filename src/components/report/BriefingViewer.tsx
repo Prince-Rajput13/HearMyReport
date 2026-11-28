@@ -1,19 +1,18 @@
 "use client";
 
 import React, { useState } from "react";
-import { AlertCircle, ChevronDown, ChevronRight, FileText, Info, RotateCcw, Volume2 } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronRight, Info, RotateCcw, ShieldCheck } from "lucide-react";
 import { useReportStore } from "@/store/useReportStore";
 import { BriefingSentence, TestResult } from "@/types/domain";
 import { AlertSheet } from "../ui/AlertSheet";
 import { RangeBar } from "../ui/RangeBar";
-import { ResultCard } from "../ui/ResultCard";
+import { formatMedicalUnit } from "../ui/ResultCard";
 import { TraceSheet, TraceSheetData } from "../ui/TraceSheet";
 
 export function BriefingViewer() {
   const {
     briefingSentences,
     currentSentenceIndex,
-    playbackState,
     setSentenceIndex,
     setPlaybackState,
     tests,
@@ -48,20 +47,28 @@ export function BriefingViewer() {
     (s) => s.kind === "ALERT" || (criticalTest && s.testResultRef?.name === criticalTest.name)
   );
 
-  return (
-    <div className="space-y-8 max-w-[65ch]">
-      {/* 1. Muted one-line clinical disclaimer with Skip to Chat shortcut */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted italic border-b border-line pb-3">
-        <span>I explain what your report says. I am not a doctor.</span>
-        <a
-          href="#qa-chat"
-          className="not-italic text-teal hover:underline font-semibold flex items-center gap-1 focus-visible:outline-teal"
-        >
-          <span>Jump to Q&amp;A Chat ↓</span>
-        </a>
-      </div>
+  // Helper for plain English deviation text
+  const getDeviationPhrase = (test: TestResult): string => {
+    if (test.status === "HIGH") {
+      if (test.deviationLevel === "MILD") return "slightly above";
+      if (test.deviationLevel === "MARKED" || test.deviationLevel === "CRITICAL") return "well above";
+      return "above";
+    }
+    if (test.status === "LOW") {
+      if (test.deviationLevel === "MILD") return "slightly below";
+      if (test.deviationLevel === "MARKED" || test.deviationLevel === "CRITICAL") return "well below";
+      return "below";
+    }
+    return "within";
+  };
 
-      {/* 2. Needs Attention (Critical Panel in Garnet) */}
+  return (
+    <div className="space-y-8 max-w-[680px]">
+      <header className="pb-2">
+        <h1 className="font-serif font-bold text-2xl text-ink">Your briefing</h1>
+      </header>
+
+      {/* 1. Needs Attention (Critical Panel in Garnet) */}
       {criticalTest && (
         <section aria-labelledby="needs-attention-heading" className="space-y-3">
           <h2
@@ -73,9 +80,9 @@ export function BriefingViewer() {
           </h2>
 
           <div
-            className={`rounded-panel bg-garnet text-cream p-6 sm:p-7 space-y-4 transition-all ${
+            className={`rounded-panel bg-garnet text-cream p-6 space-y-4 transition-all ${
               criticalSentence && activeSentence?.id === criticalSentence.id
-                ? "ring-4 ring-rose"
+                ? "ring-2 ring-rose"
                 : ""
             }`}
           >
@@ -89,15 +96,14 @@ export function BriefingViewer() {
             </div>
 
             <div className="flex items-baseline gap-2">
-              <span className="font-sans font-bold text-3xl text-cream">
+              <span className="font-num font-bold text-3xl text-cream tabular-nums">
                 {criticalTest.value}
               </span>
               <span className="font-sans text-sm text-cream/80">
-                {criticalTest.unit}
+                {formatMedicalUnit(criticalTest.unit)}
               </span>
             </div>
 
-            {/* Inverted range bar for dark panel */}
             <div className="p-3 rounded-control bg-cream/10 border border-cream/20">
               <RangeBar
                 value={criticalTest.value}
@@ -114,12 +120,11 @@ export function BriefingViewer() {
               Please contact your doctor soon.
             </p>
 
-            {/* Critical actions */}
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => setAlertSheetOpen(true)}
-                className="py-2.5 px-4 rounded-control bg-cream text-garnet font-semibold text-sm hover:bg-cream/90 transition-colors focus-visible:outline-teal"
+                className="py-2 px-4 rounded-control bg-cream text-garnet font-semibold text-sm hover:bg-cream/90 transition-colors focus-visible:outline-teal"
               >
                 Let {associateAlert?.associateName || "someone"} know
               </button>
@@ -128,7 +133,7 @@ export function BriefingViewer() {
                 <button
                   type="button"
                   onClick={() => handleReplaySentence(criticalSentence)}
-                  className="py-2.5 px-4 rounded-control bg-cream/15 text-cream border border-cream/30 font-semibold text-sm hover:bg-cream/25 transition-colors flex items-center gap-1.5 focus-visible:outline-teal"
+                  className="py-2 px-4 rounded-control bg-cream/15 text-cream border border-cream/30 font-semibold text-sm hover:bg-cream/25 transition-colors flex items-center gap-1.5 focus-visible:outline-teal"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Hear this again</span>
@@ -143,9 +148,10 @@ export function BriefingViewer() {
                     spokenSentence: criticalSentence?.text,
                     ruleUsed: "CRITICAL_THRESHOLD",
                     verified: criticalSentence?.verified ?? true,
+                    mode: "TRACE",
                   })
                 }
-                className="text-xs text-cream/80 hover:text-cream underline ml-auto"
+                className="text-xs text-cream/80 hover:text-cream underline ml-auto cursor-pointer focus-visible:outline-teal"
               >
                 How this was checked
               </button>
@@ -154,117 +160,195 @@ export function BriefingViewer() {
         </section>
       )}
 
-      {/* 3. Outside the report's range */}
+      {/* 2. Outside the report's range (Continuous Reading Flow in Literata) */}
       <section aria-labelledby="outside-range-heading" className="space-y-4">
         <h2
           id="outside-range-heading"
           className="font-serif font-bold text-xl text-ink"
         >
-          Outside the report&apos;s range ({abnormalTests.length + (criticalTest ? 1 : 0)})
+          Outside the report&apos;s range ({abnormalTests.length})
         </h2>
 
-        <div className="space-y-4">
+        <div className="space-y-3">
           {abnormalTests.map((test) => {
-            const matchingSentences = briefingSentences.filter(
-              (s) => s.testResultRef?.name === test.name
+            const matchingSentence = briefingSentences.find(
+              (s) =>
+                s.testResultRef?.name === test.name ||
+                (s.kind === "TEST_RESULT" && s.testResultRef?.canonicalName === test.canonicalName)
             );
+
+            const isSentenceActive =
+              activeSentence &&
+              (activeSentence.id === matchingSentence?.id ||
+                activeSentence.testResultRef?.name === test.name);
+
+            const devPhrase = getDeviationPhrase(test);
+            const rangeText = test.referenceRangeText
+              ? `the report's range of ${test.referenceRangeText}`
+              : "the expected range";
+
             return (
-              <ResultCard
+              <div
                 key={test.name}
-                test={test}
-                sentences={matchingSentences}
-                currentSentenceId={activeSentence?.id}
-                onReplaySentence={handleReplaySentence}
-                onOpenTrace={(s, t) =>
-                  setTraceData({
-                    test: t,
-                    spokenSentence: s.text,
-                    ruleUsed: "DEVIATION_LEVEL",
-                    verified: s.verified,
-                  })
-                }
-              />
+                tabIndex={0}
+                role="button"
+                aria-label={`Jump to ${test.name} result`}
+                onClick={() => matchingSentence && handleReplaySentence(matchingSentence)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    if (matchingSentence) handleReplaySentence(matchingSentence);
+                  }
+                }}
+                className={`group relative p-3.5 -mx-3.5 rounded-control transition-colors cursor-pointer focus-visible:outline-teal ${
+                  isSentenceActive
+                    ? "bg-teal-tint"
+                    : "hover:bg-paper/80"
+                }`}
+              >
+                <p className="font-serif text-[19px] sm:text-[20px] leading-[1.65] text-ink">
+                  <strong className="font-bold text-ink">{test.name}</strong> is{" "}
+                  <span className="font-num font-medium tabular-nums">{test.value}</span>{" "}
+                  {formatMedicalUnit(test.unit)}, {devPhrase} {rangeText}.{" "}
+                  <span className="font-sans text-xs text-ink-muted not-italic font-normal">
+                    (page {test.pageNumber})
+                  </span>
+                </p>
+
+                {/* Quiet hover/focus icon buttons */}
+                <div className="flex items-center gap-4 pt-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity text-xs font-sans">
+                  {matchingSentence && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleReplaySentence(matchingSentence);
+                      }}
+                      className="inline-flex items-center gap-1 text-ink-muted hover:text-teal font-medium focus-visible:outline-teal cursor-pointer"
+                      aria-label={`Hear ${test.name} result again`}
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Hear again</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTraceData({
+                        test,
+                        spokenSentence: matchingSentence?.text,
+                        ruleUsed: "EXPLANATION",
+                        mode: "EXPLAIN",
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 text-ink-muted hover:text-teal font-medium focus-visible:outline-teal cursor-pointer"
+                    aria-label={`What is ${test.name}?`}
+                  >
+                    <Info className="w-3.5 h-3.5" />
+                    <span>What is {test.canonicalName || test.name}?</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTraceData({
+                        test,
+                        spokenSentence: matchingSentence?.text,
+                        ruleUsed: test.deviationLevel || "DEVIATION_LEVEL",
+                        verified: matchingSentence?.verified ?? true,
+                        mode: "TRACE",
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 text-ink-muted hover:text-teal font-medium focus-visible:outline-teal cursor-pointer"
+                    aria-label={`How ${test.name} was checked`}
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>How this was checked</span>
+                  </button>
+                  {matchingSentence?.verified && (
+                    <span className="inline-flex items-center gap-1 text-[11px] text-teal font-medium ml-auto">
+                      <ShieldCheck className="w-3 h-3" />
+                      <span>Audio checked</span>
+                    </span>
+                  )}
+                </div>
+              </div>
             );
           })}
+
+          {/* Age note once after abnormal section if any test is age-sensitive */}
+          {abnormalTests.some((t) => t.ageSensitive) && (
+            <p className="font-serif italic text-sm text-ink-muted pt-2">
+              Normal ranges for some tests can differ by age, so your doctor will interpret them for your age profile.
+            </p>
+          )}
         </div>
       </section>
 
-      {/* 4. Within the report's range (collapsed list) */}
-      <section aria-labelledby="within-range-heading" className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2
-            id="within-range-heading"
-            className="font-serif font-bold text-xl text-ink"
-          >
-            Within the report&apos;s range ({normalTests.length})
-          </h2>
-
-          <button
-            type="button"
-            onClick={() => setShowNormalTests(!showNormalTests)}
-            className="text-sm font-semibold text-teal hover:underline flex items-center gap-1 focus-visible:outline-teal"
-          >
-            <span>{showNormalTests ? "Hide" : "Show"}</span>
-            {showNormalTests ? (
-              <ChevronDown className="w-4 h-4" />
-            ) : (
-              <ChevronRight className="w-4 h-4" />
-            )}
-          </button>
-        </div>
+      {/* 3. Within the report's range (collapsed line) */}
+      <section aria-labelledby="within-range-heading" className="space-y-3 pt-2">
+        <button
+          type="button"
+          onClick={() => setShowNormalTests(!showNormalTests)}
+          className="font-serif font-bold text-lg text-ink-muted hover:text-ink flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-teal"
+          aria-expanded={showNormalTests}
+        >
+          {showNormalTests ? (
+            <ChevronDown className="w-4 h-4 text-ink-muted" />
+          ) : (
+            <ChevronRight className="w-4 h-4 text-ink-muted" />
+          )}
+          <span>Within the report&apos;s range ({normalTests.length})</span>
+        </button>
 
         {showNormalTests && (
-          <div className="bg-paper rounded-panel border border-line divide-y divide-line animate-in fade-in duration-200">
-            {normalTests.map((test) => (
+          <div className="mt-3 pl-6 border-l border-line space-y-2 text-sm animate-in fade-in duration-200">
+            {normalTests.map((t) => (
               <div
-                key={test.name}
-                className="p-4 flex items-center justify-between gap-4 text-sm"
+                key={t.name}
+                className="flex items-baseline justify-between py-1 text-ink-muted hover:text-ink"
               >
-                <div>
-                  <p className="font-semibold text-ink">{test.name}</p>
-                  <p className="text-xs text-ink-muted">
-                    Reference: {test.referenceRangeText || "Not listed"} • Page {test.pageNumber}
-                  </p>
-                </div>
-                <div className="text-right shrink-0">
-                  <span className="font-bold text-ink text-base">
-                    {test.value}
-                  </span>{" "}
-                  <span className="text-xs text-ink-muted">{test.unit}</span>
-                </div>
+                <span>
+                  {t.name}{" "}
+                  <span className="text-xs text-ink-muted/70">(page {t.pageNumber})</span>
+                </span>
+                <span className="font-num font-medium text-ink tabular-nums">
+                  {t.value} {formatMedicalUnit(t.unit)}
+                </span>
               </div>
             ))}
           </div>
         )}
       </section>
 
-      {/* 5. What I couldn't read */}
+      {/* 4. What I couldn't read */}
       {(unparsedRows.length > 0 || scannedPages.length > 0) && (
-        <section aria-labelledby="couldnt-read-heading" className="space-y-3">
+        <section aria-labelledby="couldnt-read-heading" className="space-y-3 pt-4 border-t border-line">
           <h2
             id="couldnt-read-heading"
-            className="font-serif font-bold text-xl text-ink"
+            className="font-serif font-bold text-lg text-ink"
           >
             What I couldn&apos;t read
           </h2>
 
-          <div className="bg-paper rounded-panel border border-line p-5 space-y-3 text-sm text-ink leading-relaxed">
+          <div className="space-y-2 text-sm text-ink-muted leading-relaxed">
             {unparsedRows.map((r, i) => (
-              <div key={i} className="flex items-start gap-2">
+              <p key={i} className="flex items-start gap-2">
                 <span className="text-rose font-bold">•</span>
-                <p>
-                  Could not clearly read 1 row on <strong>Page {r.pageNumber}</strong> due to scan clarity. It was skipped instead of guessing.
-                </p>
-              </div>
+                <span>
+                  I couldn&apos;t read 1 row on page {r.pageNumber}. I skipped it instead of guessing.
+                </span>
+              </p>
             ))}
 
             {scannedPages.map((pageNum) => (
-              <div key={pageNum} className="flex items-start gap-2">
+              <p key={pageNum} className="flex items-start gap-2">
                 <span className="text-rose font-bold">•</span>
-                <p>
-                  <strong>Page {pageNum}</strong> is a scanned image, so it could not be read digitally. Please review it directly with your doctor.
-                </p>
-              </div>
+                <span>
+                  Page {pageNum} is a scanned image, so I couldn&apos;t read it. Please check it with your doctor.
+                </span>
+              </p>
             ))}
           </div>
         </section>
