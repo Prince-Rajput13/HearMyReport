@@ -1,17 +1,16 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { ArrowLeft, CheckCircle2, Filter, MessageSquare, Search, SlidersHorizontal, Sparkles } from "lucide-react";
+import React, { useMemo, useState } from "react";
+import { ArrowLeft, ChevronDown, ChevronRight, FileText, Search, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { NavBar } from "@/components/navbar/NavBar";
-import { ResultCard } from "@/components/ui/ResultCard";
-import { SeverityBar } from "@/components/ui/SeverityBar";
 import { useSession } from "@/lib/auth-client";
 import { useReportStore } from "@/store/useReportStore";
-import { TestResult, TestStatus } from "@/types/domain";
+import { buildSummary } from "@/lib/engine/summary-selector";
+import { formatMedicalUnit } from "@/components/ui/ResultCard";
 
-type FilterTab = "ALL" | "ABNORMAL" | "CRITICAL" | "NORMAL";
+type TableTab = "ALL" | "OUTSIDE" | "WITHIN";
 
 export default function SummaryPage() {
   const router = useRouter();
@@ -20,47 +19,46 @@ export default function SummaryPage() {
     sessionId,
     reportLabel,
     tests,
-    ageBucket,
+    unparsedRows,
+    scannedPages,
     demoMode,
-    briefingSentences,
   } = useReportStore();
 
-  const [activeTab, setActiveTab] = useState<FilterTab>("ALL");
+  const [showAllResults, setShowAllResults] = useState(false);
+  const [tableTab, setTableTab] = useState<TableTab>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
 
   // Auth Guard
-  useEffect(() => {
+  React.useEffect(() => {
     if (!authPending && !session?.user && !demoMode) {
       router.replace("/login");
     }
   }, [session, authPending, demoMode, router]);
 
-  const criticalTests = useMemo(
-    () => tests.filter((t) => t.deviationLevel === "CRITICAL"),
-    [tests]
-  );
-  const abnormalTests = useMemo(
-    () => tests.filter((t) => (t.status === "HIGH" || t.status === "LOW") && t.deviationLevel !== "CRITICAL"),
-    [tests]
-  );
-  const normalTests = useMemo(
-    () => tests.filter((t) => t.status === "NORMAL"),
-    [tests]
+  // Build summary from selector
+  const summary = useMemo(
+    () =>
+      buildSummary({
+        tests,
+        unparsedRows,
+        scannedPages,
+        reportLabel,
+      }),
+    [tests, unparsedRows, scannedPages, reportLabel]
   );
 
-  const filteredTests = useMemo(() => {
-    let result = tests;
-    if (activeTab === "ABNORMAL") {
-      result = tests.filter((t) => t.status === "HIGH" || t.status === "LOW" || t.deviationLevel === "CRITICAL");
-    } else if (activeTab === "CRITICAL") {
-      result = criticalTests;
-    } else if (activeTab === "NORMAL") {
-      result = normalTests;
+  // Filtered tests for compact table
+  const tableTests = useMemo(() => {
+    let list = summary.validTests;
+    if (tableTab === "OUTSIDE") {
+      list = list.filter((t) => t.status === "HIGH" || t.status === "LOW" || t.deviationLevel === "CRITICAL");
+    } else if (tableTab === "WITHIN") {
+      list = list.filter((t) => t.status === "NORMAL");
     }
 
     if (searchQuery.trim()) {
       const q = searchQuery.toLowerCase().trim();
-      result = result.filter(
+      list = list.filter(
         (t) =>
           t.name.toLowerCase().includes(q) ||
           t.canonicalName.toLowerCase().includes(q) ||
@@ -68,8 +66,8 @@ export default function SummaryPage() {
       );
     }
 
-    return result;
-  }, [tests, activeTab, searchQuery, criticalTests, normalTests]);
+    return list;
+  }, [summary.validTests, tableTab, searchQuery]);
 
   if (authPending) {
     return (
@@ -79,7 +77,7 @@ export default function SummaryPage() {
     );
   }
 
-  // If no report loaded yet
+  // If no report loaded
   if (!sessionId || tests.length === 0) {
     return (
       <div className="min-h-screen flex flex-col bg-cream text-ink">
@@ -97,7 +95,7 @@ export default function SummaryPage() {
 
           <Link
             href="/report"
-            className="inline-flex items-center gap-2 py-3.5 px-6 rounded-control bg-teal text-cream font-semibold text-base hover:opacity-90 transition-opacity focus-visible:outline-teal"
+            className="inline-flex items-center gap-2 py-3 px-6 rounded-control bg-teal text-cream font-semibold text-base hover:opacity-90 transition-opacity focus-visible:outline-teal"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Go to report briefing</span>
@@ -108,175 +106,240 @@ export default function SummaryPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-cream text-ink pb-20">
+    <div className="min-h-screen flex flex-col bg-cream text-ink pb-24">
       <NavBar />
 
-      <main className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 py-8 space-y-8">
-        {/* Page Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="font-serif font-bold text-2xl sm:text-3xl text-ink">
-              Report Summary &amp; Test Directory
-            </h1>
-            <p className="text-sm text-ink-muted mt-1">
-              Complete index of all {tests.length} diagnostic parameters extracted from {reportLabel}.
-            </p>
-          </div>
+      <main className="flex-1 max-w-[720px] mx-auto w-full px-4 sm:px-6 py-8 space-y-10">
+        {/* Page Title */}
+        <header className="space-y-1 border-b border-line pb-4">
+          <h1 className="font-serif font-bold text-2xl sm:text-3xl text-ink">
+            Summary
+          </h1>
+          <p className="text-sm text-ink-muted">
+            Editorial findings and complete directory for {reportLabel || "diagnostic report"}.
+          </p>
+        </header>
 
-          <Link
-            href="/report#qa-chat"
-            className="self-start sm:self-auto py-2 px-4 rounded-control bg-teal text-cream text-xs font-semibold hover:opacity-90 transition-opacity flex items-center gap-1.5 focus-visible:outline-teal"
-          >
-            <MessageSquare className="w-3.5 h-3.5" />
-            <span>Ask Q&amp;A about report</span>
-          </Link>
-        </div>
+        {/* 1. About this report */}
+        <section aria-labelledby="about-heading" className="space-y-3">
+          <h2 id="about-heading" className="font-serif font-bold text-xl text-ink">
+            About this report
+          </h2>
+          <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
+            {summary.aboutBullets.map((bullet, idx) => (
+              <li key={idx} className="flex items-start gap-2.5">
+                <span className="text-teal font-bold shrink-0 mt-1">•</span>
+                <span>{bullet}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
 
-        {/* Severity Overview Strip */}
-        <div className="bg-paper rounded-panel border border-line p-6 space-y-5 shadow-sm">
+        {/* 2. High results */}
+        {summary.highResults.length > 0 && (
+          <section aria-labelledby="high-heading" className="space-y-3">
+            <h2 id="high-heading" className="font-serif font-bold text-xl text-ink">
+              High results ({summary.highResults.length})
+            </h2>
+            <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
+              {summary.highResults.map((item, idx) => (
+                <li key={idx} className="flex items-start gap-2.5">
+                  <span className="text-rose font-bold shrink-0 mt-1">•</span>
+                  <span>{item.text}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* 3. Low results */}
+        {summary.lowResults.length > 0 && (
+          <section aria-labelledby="low-heading" className="space-y-3">
+            <h2 id="low-heading" className="font-serif font-bold text-xl text-ink">
+              Low results ({summary.lowResults.length})
+            </h2>
+            <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
+              {summary.lowResults.map((item, idx) => (
+                <li key={idx} className="flex items-start gap-2.5">
+                  <span className="text-rose font-bold shrink-0 mt-1">•</span>
+                  <span>{item.text}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* 4. Other findings (qualitative) */}
+        {summary.otherFindings.length > 0 && (
+          <section aria-labelledby="findings-heading" className="space-y-3">
+            <h2 id="findings-heading" className="font-serif font-bold text-xl text-ink">
+              Other findings ({summary.otherFindings.length})
+            </h2>
+            <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
+              {summary.otherFindings.map((item, idx) => (
+                <li key={idx} className="flex items-start gap-2.5">
+                  <span className="text-teal font-bold shrink-0 mt-1">•</span>
+                  <span>{item.text}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* 5. Couldn't read */}
+        {summary.couldntRead.length > 0 && (
+          <section aria-labelledby="couldnt-read-summary-heading" className="space-y-3">
+            <h2 id="couldnt-read-summary-heading" className="font-serif font-bold text-xl text-ink">
+              Couldn&apos;t read
+            </h2>
+            <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
+              {summary.couldntRead.map((text, idx) => (
+                <li key={idx} className="flex items-start gap-2.5">
+                  <span className="text-rose font-bold shrink-0 mt-1">•</span>
+                  <span>{text}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* 6. All results (collapsed, searchable compact table) */}
+        <section aria-labelledby="all-results-heading" className="space-y-4 pt-4 border-t border-line">
           <div className="flex items-center justify-between">
-            <span className="font-serif font-bold text-base text-ink">
-              Clinical Parameter Overview
-            </span>
-            <span className="text-xs text-ink-muted">
-              Age profile: <strong>{ageBucket} years</strong>
-            </span>
-          </div>
-
-          <SeverityBar
-            total={tests.length}
-            inRange={normalTests.length}
-            outsideRange={abnormalTests.length + criticalTests.length}
-            needsAttention={criticalTests.length}
-          />
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
-            <div className="p-3 rounded-control bg-cream border border-line/60 text-center">
-              <span className="text-xs text-ink-muted block font-medium">Total Tests</span>
-              <span className="font-serif font-bold text-2xl text-ink">{tests.length}</span>
-            </div>
-            <div className="p-3 rounded-control bg-cream border border-line/60 text-center">
-              <span className="text-xs text-ink-muted block font-medium">Within Range</span>
-              <span className="font-serif font-bold text-2xl text-teal">{normalTests.length}</span>
-            </div>
-            <div className="p-3 rounded-control bg-cream border border-line/60 text-center">
-              <span className="text-xs text-ink-muted block font-medium">Outside Range</span>
-              <span className="font-serif font-bold text-2xl text-rose">{abnormalTests.length}</span>
-            </div>
-            <div className="p-3 rounded-control bg-cream border border-line/60 text-center">
-              <span className="text-xs text-ink-muted block font-medium">Needs Attention</span>
-              <span className="font-serif font-bold text-2xl text-garnet">{criticalTests.length}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Filter Pills & Search Bar */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
             <button
               type="button"
-              onClick={() => setActiveTab("ALL")}
-              className={`py-2 px-3.5 rounded-control text-xs font-semibold transition-colors shrink-0 ${
-                activeTab === "ALL"
-                  ? "bg-ink text-cream"
-                  : "bg-paper border border-line text-ink-muted hover:text-ink"
-              }`}
+              onClick={() => setShowAllResults(!showAllResults)}
+              className="font-serif font-bold text-xl text-ink hover:text-teal flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-teal"
+              aria-expanded={showAllResults}
             >
-              All ({tests.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab("ABNORMAL")}
-              className={`py-2 px-3.5 rounded-control text-xs font-semibold transition-colors shrink-0 ${
-                activeTab === "ABNORMAL"
-                  ? "bg-rose text-cream"
-                  : "bg-paper border border-line text-ink-muted hover:text-ink"
-              }`}
-            >
-              Outside Range ({abnormalTests.length + criticalTests.length})
-            </button>
-            {criticalTests.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setActiveTab("CRITICAL")}
-                className={`py-2 px-3.5 rounded-control text-xs font-semibold transition-colors shrink-0 ${
-                  activeTab === "CRITICAL"
-                    ? "bg-garnet text-cream"
-                    : "bg-paper border border-line text-ink-muted hover:text-ink"
-                }`}
-              >
-                Needs Attention ({criticalTests.length})
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setActiveTab("NORMAL")}
-              className={`py-2 px-3.5 rounded-control text-xs font-semibold transition-colors shrink-0 ${
-                activeTab === "NORMAL"
-                  ? "bg-teal text-cream"
-                  : "bg-paper border border-line text-ink-muted hover:text-ink"
-              }`}
-            >
-              Within Range ({normalTests.length})
+              {showAllResults ? (
+                <ChevronDown className="w-5 h-5 text-ink-muted" />
+              ) : (
+                <ChevronRight className="w-5 h-5 text-ink-muted" />
+              )}
+              <span>All results ({summary.validTests.length})</span>
             </button>
           </div>
 
-          <div className="relative min-w-[240px]">
-            <Search className="w-4 h-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search test name..."
-              className="w-full pl-9 pr-3 py-2 rounded-control bg-paper border border-line text-ink text-xs placeholder:text-ink-muted focus:outline-teal"
-            />
-          </div>
-        </div>
-
-        {/* Test Cards List */}
-        <div className="space-y-4">
-          {filteredTests.length === 0 ? (
-            <div className="bg-paper rounded-panel border border-line p-12 text-center text-ink-muted text-sm space-y-2">
-              <p>No tests match your current filter or search criteria.</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("ALL");
-                  setSearchQuery("");
-                }}
-                className="text-teal font-semibold hover:underline"
-              >
-                Reset filters
-              </button>
-            </div>
-          ) : (
-            filteredTests.map((test) => {
-              const matchingSentences = briefingSentences.filter(
-                (s) => s.testResultRef?.name === test.name
-              );
-
-              return (
-                <div key={test.name} className="relative group">
-                  <ResultCard
-                    test={test}
-                    sentences={matchingSentences}
-                  />
-
-                  {/* Quick Ask about this button */}
-                  <div className="mt-2 flex justify-end">
-                    <Link
-                      href={`/report#qa-chat`}
-                      className="inline-flex items-center gap-1.5 text-xs text-teal hover:underline font-semibold"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>Ask question about {test.name}</span>
-                    </Link>
-                  </div>
+          {showAllResults && (
+            <div className="space-y-4 animate-in fade-in duration-200">
+              {/* Filter tabs and search */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+                <div className="flex items-center gap-2 border-b sm:border-b-0 border-line pb-2 sm:pb-0">
+                  <button
+                    type="button"
+                    onClick={() => setTableTab("ALL")}
+                    className={`text-xs font-semibold px-3 py-1.5 rounded-control transition-colors cursor-pointer ${
+                      tableTab === "ALL"
+                        ? "bg-teal text-cream"
+                        : "text-ink-muted hover:text-ink hover:bg-paper"
+                    }`}
+                  >
+                    All ({summary.validTests.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTableTab("OUTSIDE")}
+                    className={`text-xs font-semibold px-3 py-1.5 rounded-control transition-colors cursor-pointer ${
+                      tableTab === "OUTSIDE"
+                        ? "bg-rose text-cream"
+                        : "text-ink-muted hover:text-ink hover:bg-paper"
+                    }`}
+                  >
+                    Outside ({summary.counts.outside})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTableTab("WITHIN")}
+                    className={`text-xs font-semibold px-3 py-1.5 rounded-control transition-colors cursor-pointer ${
+                      tableTab === "WITHIN"
+                        ? "bg-teal text-cream"
+                        : "text-ink-muted hover:text-ink hover:bg-paper"
+                    }`}
+                  >
+                    Within ({summary.counts.within})
+                  </button>
                 </div>
-              );
-            })
+
+                {/* Search input */}
+                <div className="relative w-full sm:w-56">
+                  <Search className="w-4 h-4 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search tests..."
+                    className="w-full py-1.5 pl-8 pr-3 text-xs bg-paper border border-line rounded-control text-ink placeholder:text-ink-muted focus:outline-teal"
+                  />
+                </div>
+              </div>
+
+              {/* Compact table */}
+              <div className="border border-line rounded-panel overflow-hidden bg-paper">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-cream/80 border-b border-line text-ink-muted font-medium">
+                    <tr>
+                      <th className="py-2.5 px-3">Test</th>
+                      <th className="py-2.5 px-3">Result</th>
+                      <th className="py-2.5 px-3">Range</th>
+                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3 text-right">Page</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line/60">
+                    {tableTests.map((t) => {
+                      const formattedUnit = formatMedicalUnit(t.unit);
+                      const isCritical = t.deviationLevel === "CRITICAL";
+                      const isOutside = t.status === "HIGH" || t.status === "LOW" || isCritical;
+
+                      return (
+                        <tr key={t.name} className="hover:bg-cream/50 transition-colors">
+                          <td className="py-2 px-3 font-semibold text-ink">
+                            {t.name}
+                          </td>
+                          <td className="py-2 px-3 font-num font-bold tabular-nums text-ink">
+                            {t.value} {formattedUnit}
+                          </td>
+                          <td className="py-2 px-3 font-num text-ink-muted">
+                            {t.referenceRangeText || "Not listed"}
+                          </td>
+                          <td className="py-2 px-3">
+                            {isCritical ? (
+                              <span className="inline-flex items-center gap-1 font-semibold text-garnet">
+                                <span>Critical ⚠</span>
+                              </span>
+                            ) : t.status === "HIGH" ? (
+                              <span className="inline-flex items-center gap-1 font-semibold text-rose">
+                                <span>High ↑</span>
+                              </span>
+                            ) : t.status === "LOW" ? (
+                              <span className="inline-flex items-center gap-1 font-semibold text-rose">
+                                <span>Low ↓</span>
+                              </span>
+                            ) : (
+                              <span className="text-teal font-medium">
+                                In range
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2 px-3 text-right font-num text-ink-muted tabular-nums">
+                            {t.pageNumber}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+
+                {tableTests.length === 0 && (
+                  <p className="py-6 text-center text-xs text-ink-muted">
+                    No matching test results found.
+                  </p>
+                )}
+              </div>
+            </div>
           )}
-        </div>
+        </section>
       </main>
     </div>
   );
