@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { AlertCircle, AlertTriangle, ArrowRight, CheckCircle2, FileText, Send, ShieldAlert } from "lucide-react";
+import { AlertCircle, AlertTriangle, ArrowRight, CheckCircle2, ChevronRight, FileText, Send } from "lucide-react";
+import Link from "next/link";
 import { useReportStore } from "@/store/useReportStore";
 import { TestResult } from "@/types/domain";
 import { RangeBar } from "../ui/RangeBar";
@@ -31,7 +32,9 @@ export function ReportSidebar() {
   );
 
   const criticalTests = tests.filter((t) => t.deviationLevel === "CRITICAL");
-  const abnormalTests = tests.filter((t) => (t.status === "HIGH" || t.status === "LOW") && t.deviationLevel !== "CRITICAL");
+  const abnormalTests = tests.filter(
+    (t) => (t.status === "HIGH" || t.status === "LOW") && t.deviationLevel !== "CRITICAL"
+  );
   const normalTests = tests.filter((t) => t.status === "NORMAL");
 
   const total = tests.length;
@@ -52,7 +55,7 @@ export function ReportSidebar() {
     NONE: 5,
   };
 
-  const prioritizedIssues = [...tests]
+  const top5Issues = [...tests]
     .filter((t) => t.status === "HIGH" || t.status === "LOW" || t.deviationLevel === "CRITICAL")
     .sort((a, b) => {
       const orderA = a.deviationLevel ? priorityOrder[a.deviationLevel] ?? 99 : 99;
@@ -68,29 +71,30 @@ export function ReportSidebar() {
 
   return (
     <div className="space-y-6">
-      {/* 1. Lab Report Summary Rail (Matches Image 1) */}
+      {/* 1. Lab Report Overview Rail */}
       <section
-        aria-label="Report Overview"
-        className="bg-paper rounded-panel border border-line p-5 space-y-4 shadow-sm"
+        aria-label="Report overview"
+        className="bg-paper rounded-panel border border-line p-5 space-y-4"
       >
         <div className="space-y-1">
-          <p className="text-xs uppercase tracking-wider text-ink-muted font-bold">
-            Lab report
-          </p>
-          <h2 className="font-serif font-bold text-lg text-ink truncate" title={reportLabel || undefined}>
+          <p className="text-xs text-ink-muted font-medium">Lab report</p>
+          <h2
+            className="font-serif font-bold text-lg text-ink truncate"
+            title={reportLabel || undefined}
+          >
             {reportLabel || "Medical Lab Report"}
           </h2>
           <div className="flex items-center gap-2 text-xs text-ink-muted">
-            <span>{totalPages} pages</span>
+            <span className="font-num tabular-nums">{totalPages}</span> pages
             <span>•</span>
-            <span>{total} tests</span>
+            <span className="font-num tabular-nums">{total}</span> tests
           </div>
         </div>
 
         {/* Visual Distribution Bar */}
         <div className="space-y-2 pt-1">
           <div
-            className="w-full h-3 rounded-full bg-cream border border-line/60 flex overflow-hidden"
+            className="w-full h-2.5 rounded-full bg-cream border border-line/60 flex overflow-hidden"
             role="progressbar"
             aria-label="Test status distribution"
           >
@@ -116,16 +120,16 @@ export function ReportSidebar() {
           <div className="flex items-center justify-between text-xs text-ink-muted pt-1">
             <span className="flex items-center gap-1">
               <span className="w-2 h-2 rounded-full bg-teal shrink-0" />
-              <strong>{inRangeCount}</strong> in range
+              <strong className="font-num text-ink tabular-nums">{inRangeCount}</strong> in range
             </span>
             <span className="flex items-center gap-1">
               <span className="w-2 h-2 rounded-full bg-rose shrink-0" />
-              <strong>{outsideCount}</strong> outside
+              <strong className="font-num text-ink tabular-nums">{outsideCount}</strong> outside
             </span>
             {attentionCount > 0 && (
               <span className="flex items-center gap-1">
                 <span className="w-2 h-2 rounded-full bg-garnet shrink-0" />
-                <strong className="text-garnet">{attentionCount}</strong> attention
+                <strong className="font-num text-garnet tabular-nums">{attentionCount}</strong> attention
               </span>
             )}
           </div>
@@ -133,16 +137,16 @@ export function ReportSidebar() {
 
         {/* Couldn't read summary */}
         {(unparsedRows.length > 0 || scannedPages.length > 0) && (
-          <div className="pt-3 border-t border-line text-xs space-y-1.5">
-            <p className="font-semibold text-ink-muted">Couldn&apos;t read digitally</p>
+          <div className="pt-3 border-t border-line text-xs space-y-1.5 text-ink-muted">
+            <p className="font-medium text-ink">Couldn&apos;t read digitally</p>
             {unparsedRows.map((r, i) => (
-              <p key={i} className="text-ink-muted flex items-center gap-1.5">
+              <p key={i} className="flex items-center gap-1.5">
                 <span className="text-rose font-bold">•</span>
                 Page {r.pageNumber} row (unclear scan)
               </p>
             ))}
             {scannedPages.map((pageNum) => (
-              <p key={pageNum} className="text-ink-muted flex items-center gap-1.5">
+              <p key={pageNum} className="flex items-center gap-1.5">
                 <span className="text-rose font-bold">•</span>
                 Page {pageNum} (scanned image)
               </p>
@@ -151,40 +155,39 @@ export function ReportSidebar() {
         )}
       </section>
 
-      {/* 2. Top Critical & Priority Issues Card */}
+      {/* 2. Top 5 to know (Compact Rows, No Cards) */}
       <section
-        aria-label="Top Priority Issues"
-        className="bg-paper rounded-panel border border-line p-5 space-y-4 shadow-sm"
+        aria-label="Top 5 to know"
+        className="bg-paper rounded-panel border border-line p-5 space-y-4"
       >
         <div className="flex items-center justify-between">
-          <h3 className="font-serif font-bold text-base text-ink flex items-center gap-1.5">
-            <AlertTriangle className="w-4 h-4 text-rose" />
-            <span>Top Priority Issues</span>
-          </h3>
-          <span className="text-xs text-ink-muted">
-            {prioritizedIssues.length} found
+          <h2 className="font-serif font-bold text-base text-ink">
+            Top 5 to know
+          </h2>
+          <span className="text-xs text-ink-muted font-num tabular-nums">
+            {top5Issues.length} found
           </span>
         </div>
 
-        {prioritizedIssues.length === 0 ? (
-          <div className="text-center py-6 text-xs text-ink-muted flex flex-col items-center gap-2">
-            <CheckCircle2 className="w-6 h-6 text-teal" />
+        {top5Issues.length === 0 ? (
+          <div className="text-center py-5 text-xs text-ink-muted flex flex-col items-center gap-2">
+            <CheckCircle2 className="w-5 h-5 text-teal" />
             <p>All reported tests are within their expected reference intervals.</p>
           </div>
         ) : (
-          <div className="space-y-3.5 divide-y divide-line/60">
-            {prioritizedIssues.map((test, idx) => {
+          <div className="space-y-3 divide-y divide-line/60">
+            {top5Issues.map((test, idx) => {
               const formattedUnit = formatMedicalUnit(test.unit);
               const isCritical = test.deviationLevel === "CRITICAL";
 
               return (
-                <div key={test.name} className={idx > 0 ? "pt-3.5 space-y-2" : "space-y-2"}>
+                <div key={test.name} className={idx > 0 ? "pt-3 space-y-1.5" : "space-y-1.5"}>
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="font-serif font-bold text-sm text-ink truncate" title={test.name}>
                         {test.name}
                       </p>
-                      <p className="text-xs text-ink-muted">
+                      <p className="text-[11px] text-ink-muted">
                         Page {test.pageNumber}
                       </p>
                     </div>
@@ -192,8 +195,8 @@ export function ReportSidebar() {
                   </div>
 
                   <div className="flex items-baseline justify-between">
-                    <div className="flex items-baseline gap-1.5">
-                      <span className={`font-sans font-bold text-lg ${isCritical ? "text-garnet" : "text-ink"}`}>
+                    <div className="flex items-baseline gap-1">
+                      <span className={`font-num font-bold text-base tabular-nums ${isCritical ? "text-garnet" : "text-ink"}`}>
                         {test.value}
                       </span>
                       {formattedUnit && (
@@ -201,32 +204,30 @@ export function ReportSidebar() {
                       )}
                     </div>
                     {test.referenceRangeText && (
-                      <span className="text-xs text-ink-muted">
-                        Ref: {test.referenceRangeText}
+                      <span className="text-[11px] text-ink-muted font-num">
+                        Range: {test.referenceRangeText}
                       </span>
                     )}
                   </div>
 
-                  <div className="py-1">
-                    <RangeBar
-                      value={test.value}
-                      low={test.parsedRange?.low}
-                      high={test.parsedRange?.high}
-                      limit={test.parsedRange?.limit}
-                      kind={test.parsedRange?.kind}
-                      unit={formattedUnit}
-                      label={test.name}
-                    />
-                  </div>
+                  <RangeBar
+                    value={test.value}
+                    low={test.parsedRange?.low}
+                    high={test.parsedRange?.high}
+                    limit={test.parsedRange?.limit}
+                    kind={test.parsedRange?.kind}
+                    unit={formattedUnit}
+                    label={test.name}
+                  />
 
                   {isCritical && (
                     <button
                       type="button"
                       onClick={() => handleOpenAlert(test)}
-                      className="w-full mt-1.5 py-1.5 px-3 rounded-control bg-garnet text-cream text-xs font-semibold hover:bg-garnet/90 transition-colors flex items-center justify-center gap-1.5 focus-visible:outline-teal"
+                      className="w-full mt-1 py-1.5 px-3 rounded-control bg-garnet text-cream text-xs font-semibold hover:bg-garnet/90 transition-colors flex items-center justify-center gap-1.5 focus-visible:outline-teal"
                     >
                       <Send className="w-3 h-3" />
-                      <span>Notify Associate ({associateAlert?.associateName || "Close Associate"})</span>
+                      <span>Notify {associateAlert?.associateName || "someone"}</span>
                     </button>
                   )}
                 </div>
@@ -234,6 +235,17 @@ export function ReportSidebar() {
             })}
           </div>
         )}
+
+        {/* Link to see all in Summary */}
+        <div className="pt-2 border-t border-line">
+          <Link
+            href="/summary"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-teal hover:underline focus-visible:outline-teal"
+          >
+            <span>See all in Summary</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
+        </div>
       </section>
 
       {/* Alert Sheet Dialog */}

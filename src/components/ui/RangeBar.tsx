@@ -14,9 +14,9 @@ export interface RangeBarProps {
 
 /**
  * RangeBar:
- * A track with the report's reference range as a teal-tint band
+ * A thin track with the reference range as a teal-tint band
  * and a rose marker at the observed value.
- * For one-sided ranges the band runs to the track's edge.
+ * Corrected math prevents collapse on one-sided ranges.
  * role="img" with descriptive aria-label.
  */
 export function RangeBar({
@@ -29,109 +29,85 @@ export function RangeBar({
   label,
 }: RangeBarProps) {
   const numVal = typeof value === "number" ? value : parseFloat(String(value));
-  const isNumeric = !isNaN(numVal) && isFinite(numVal);
+  const isValNumeric = !isNaN(numVal) && isFinite(numVal);
 
-  if (!isNumeric) {
-    return (
-      <div
-        role="img"
-        aria-label={`${label || "Test"}: ${value} ${unit} (qualitative result, no reference track)`}
-        className="w-full text-xs text-ink-muted italic py-1"
-      >
-        Qualitative reading: {value} {unit}
-      </div>
-    );
-  }
+  // Normalize low and high bounds from two-sided or one-sided limits
+  let effectiveLow: number | undefined =
+    low !== null && low !== undefined ? low : undefined;
+  let effectiveHigh: number | undefined =
+    high !== null && high !== undefined ? high : undefined;
 
-  // Determine coordinate min, max, bandStart, bandEnd
-  let minAxis = 0;
-  let maxAxis = 100;
-  let bandStartPct = 20;
-  let bandEndPct = 80;
-  let markerPct = 50;
-  let ariaDescription = "";
-
-  if (low !== undefined && low !== null && high !== undefined && high !== null && high > low) {
-    const span = high - low;
-    minAxis = Math.max(0, low - span * 0.6);
-    maxAxis = high + span * 0.6;
-    const totalSpan = maxAxis - minAxis || 1;
-
-    bandStartPct = Math.max(0, Math.min(100, ((low - minAxis) / totalSpan) * 100));
-    bandEndPct = Math.max(0, Math.min(100, ((high - minAxis) / totalSpan) * 100));
-    markerPct = Math.max(2, Math.min(98, ((numVal - minAxis) / totalSpan) * 100));
-
-    const statusRelation =
-      numVal < low ? "below" : numVal > high ? "above" : "within";
-    ariaDescription = `${numVal} ${unit}, ${statusRelation} the report's range of ${low} to ${high}`;
-  } else if (limit !== undefined && limit !== null) {
+  if (limit !== null && limit !== undefined) {
     if (kind === "LESS_THAN") {
-      minAxis = 0;
-      maxAxis = Math.max(limit * 1.6, numVal * 1.2);
-      const totalSpan = maxAxis - minAxis || 1;
-      bandStartPct = 0;
-      bandEndPct = Math.max(0, Math.min(100, (limit / totalSpan) * 100));
-      markerPct = Math.max(2, Math.min(98, (numVal / totalSpan) * 100));
-      const relation = numVal <= limit ? "within" : "above";
-      ariaDescription = `${numVal} ${unit}, ${relation} the report's range of less than ${limit}`;
-    } else {
-      // GREATER_THAN
-      minAxis = Math.max(0, limit * 0.4);
-      maxAxis = Math.max(limit * 2.0, numVal * 1.3);
-      const totalSpan = maxAxis - minAxis || 1;
-      bandStartPct = Math.max(0, Math.min(100, ((limit - minAxis) / totalSpan) * 100));
-      bandEndPct = 100;
-      markerPct = Math.max(2, Math.min(98, ((numVal - minAxis) / totalSpan) * 100));
-      const relation = numVal >= limit ? "within" : "below";
-      ariaDescription = `${numVal} ${unit}, ${relation} the report's range of greater than ${limit}`;
+      effectiveHigh = limit;
+      effectiveLow = undefined;
+    } else if (kind === "GREATER_THAN") {
+      effectiveLow = limit;
+      effectiveHigh = undefined;
     }
-  } else {
-    // Unspecified range: center marker on neutral bar
-    markerPct = 50;
-    bandStartPct = 0;
-    bandEndPct = 0;
-    ariaDescription = `${numVal} ${unit}, no reference range listed`;
   }
 
-  const bandWidthPct = Math.max(0, bandEndPct - bandStartPct);
+  // Hide the bar when there is no numeric range or value is not numeric
+  if (!isValNumeric || (effectiveLow === undefined && effectiveHigh === undefined)) {
+    return null;
+  }
+
+  // Exact formula specified in design requirements
+  const pts = [numVal, effectiveLow, effectiveHigh].filter(
+    (n): n is number => n !== undefined && !isNaN(n)
+  );
+  const min = Math.min(...pts);
+  const max = Math.max(...pts);
+  const pad = (max - min) * 0.25 || Math.abs(max) * 0.1 || 1;
+  const d0 = min - pad;
+  const d1 = max + pad;
+  const pct = (v: number) => ((v - d0) / (d1 - d0)) * 100;
+
+  // Clamp helper for visual track layout [0, 100]
+  const clamp = (val: number) => Math.max(0, Math.min(100, val));
+
+  const bandLeft = effectiveLow === undefined ? 0 : clamp(pct(effectiveLow));
+  const bandRight = effectiveHigh === undefined ? 100 : clamp(pct(effectiveHigh));
+  const bandWidth = Math.max(0, bandRight - bandLeft);
+  const markerLeft = clamp(pct(numVal));
+
+  let relation = "within";
+  if (effectiveLow !== undefined && numVal < effectiveLow) relation = "below";
+  if (effectiveHigh !== undefined && numVal > effectiveHigh) relation = "above";
+
+  const rangeDesc =
+    effectiveLow !== undefined && effectiveHigh !== undefined
+      ? `${effectiveLow} to ${effectiveHigh}`
+      : effectiveHigh !== undefined
+      ? `under ${effectiveHigh}`
+      : `over ${effectiveLow}`;
+
+  const ariaDescription = `${label ? `${label}: ` : ""}${numVal} ${unit}, ${relation} the report's range of ${rangeDesc}`;
 
   return (
     <div
       role="img"
       aria-label={ariaDescription}
-      className="w-full my-2.5 focus-visible:outline-teal"
+      className="w-full my-1.5 focus-visible:outline-teal"
     >
-      {/* Visual track */}
-      <div className="relative w-full h-2.5 bg-line/60 rounded-control overflow-hidden">
+      {/* Visual track: thin bar */}
+      <div className="relative w-full h-2 bg-line/60 rounded-control overflow-hidden">
         {/* Reference Range Band in teal-tint */}
-        {bandWidthPct > 0 && (
+        {bandWidth > 0 && (
           <div
-            className="absolute top-0 bottom-0 bg-teal-tint border-x border-teal/30"
+            className="absolute top-0 bottom-0 bg-teal-tint border-x border-teal/40"
             style={{
-              left: `${bandStartPct}%`,
-              width: `${bandWidthPct}%`,
+              left: `${bandLeft}%`,
+              width: `${bandWidth}%`,
             }}
           />
         )}
 
         {/* Observed Value Marker in Rose */}
         <div
-          className="absolute top-0 bottom-0 w-2.5 -ml-1.25 bg-rose rounded-full ring-2 ring-cream z-10 transition-all"
-          style={{ left: `${markerPct}%` }}
+          className="absolute top-0 bottom-0 w-2 -ml-1 bg-rose rounded-full ring-1 ring-cream z-10 transition-all"
+          style={{ left: `${markerLeft}%` }}
         />
-      </div>
-
-      {/* Axis labels under the bar */}
-      <div className="flex items-center justify-between mt-1 text-[11px] font-sans text-ink-muted">
-        <span>
-          {low !== undefined && low !== null ? low : limit !== undefined && limit !== null ? (kind === "LESS_THAN" ? "0" : limit) : ""}
-        </span>
-        <span className="text-center font-medium text-ink">
-          {numVal} {unit}
-        </span>
-        <span>
-          {high !== undefined && high !== null ? high : limit !== undefined && limit !== null && kind === "LESS_THAN" ? limit : ""}
-        </span>
       </div>
     </div>
   );
