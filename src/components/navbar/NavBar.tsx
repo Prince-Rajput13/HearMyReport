@@ -26,7 +26,7 @@ export function NavBar() {
 
   const navLinks = [
     { href: "/report", label: "Briefing" },
-    { href: "/qa", label: "Ask" },
+    { href: "/summary", label: "Summary" },
     { href: "/history", label: "History" },
     { href: "/settings", label: "Settings" },
   ];

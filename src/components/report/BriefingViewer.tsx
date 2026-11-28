@@ -50,9 +50,15 @@ export function BriefingViewer() {
 
   return (
     <div className="space-y-8 max-w-[65ch]">
-      {/* 1. Muted one-line clinical disclaimer */}
-      <div className="text-xs text-ink-muted italic border-b border-line pb-3">
-        I explain what your report says. I am not a doctor.
+      {/* 1. Muted one-line clinical disclaimer with Skip to Chat shortcut */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-muted italic border-b border-line pb-3">
+        <span>I explain what your report says. I am not a doctor.</span>
+        <a
+          href="#qa-chat"
+          className="not-italic text-teal hover:underline font-semibold flex items-center gap-1 focus-visible:outline-teal"
+        >
+          <span>Jump to Q&amp;A Chat ↓</span>
+        </a>
       </div>
 
       {/* 2. Needs Attention (Critical Panel in Garnet) */}

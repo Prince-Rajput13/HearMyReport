@@ -61,7 +61,49 @@ export function parseReferenceRange(rawRange: string): ParsedReferenceRange {
     };
   }
 
-  // 2. Less-than bounds: "< 200", "<= 5.7", "Less than 100"
+  // 2. Categorical multi-line ranges (Indian pathology standard: Desirable, Optimal, Sufficiency, Normal, Adult)
+  const catRegex = /\b(Desirable|Optimal|Sufficiency|Normal|Adult)\s*:\s*([<>]?\s*[\d.]+(?:\s*(?:-|to)\s*[\d.]+)?)/i;
+  const catMatch = clean.match(catRegex);
+  if (catMatch) {
+    const bandText = catMatch[2].trim();
+    const lessMatch = bandText.match(/^(?:<|<=|less\s+than)\s*([\d.]+)/i);
+    if (lessMatch) {
+      const limit = parseFloat(lessMatch[1]);
+      if (!isNaN(limit)) {
+        return {
+          kind: "LESS_THAN",
+          limit,
+          rawText: clean,
+        };
+      }
+    }
+    const greaterMatch = bandText.match(/^(?:>|>=|greater\s+than)\s*([\d.]+)/i);
+    if (greaterMatch) {
+      const limit = parseFloat(greaterMatch[1]);
+      if (!isNaN(limit)) {
+        return {
+          kind: "GREATER_THAN",
+          limit,
+          rawText: clean,
+        };
+      }
+    }
+    const twoSidedMatch = bandText.match(/^([\d.]+)\s*(?:-|to)\s*([\d.]+)/i);
+    if (twoSidedMatch) {
+      const low = parseFloat(twoSidedMatch[1]);
+      const high = parseFloat(twoSidedMatch[2]);
+      if (!isNaN(low) && !isNaN(high)) {
+        return {
+          kind: "TWO_SIDED",
+          low,
+          high,
+          rawText: clean,
+        };
+      }
+    }
+  }
+
+  // 3. Less-than bounds: "< 200", "<= 5.7", "Less than 100"
   const lessThanMatch = clean.match(/^(?:<|<=|less\s+than)\s*([\d.]+)/i);
   if (lessThanMatch) {
     const limit = parseFloat(lessThanMatch[1]);
@@ -74,7 +116,7 @@ export function parseReferenceRange(rawRange: string): ParsedReferenceRange {
     }
   }
 
-  // 3. Greater-than bounds: "> 40", ">= 60", "Greater than 50"
+  // 4. Greater-than bounds: "> 40", ">= 60", "Greater than 50"
   const greaterThanMatch = clean.match(/^(?:>|>=|greater\s+than)\s*([\d.]+)/i);
   if (greaterThanMatch) {
     const limit = parseFloat(greaterThanMatch[1]);
@@ -87,7 +129,7 @@ export function parseReferenceRange(rawRange: string): ParsedReferenceRange {
     }
   }
 
-  // 4. Two-sided numeric bounds: "0.7 - 1.2", "11.5 to 16.0", "3.5-5.1"
+  // 5. Two-sided numeric bounds: "0.7 - 1.2", "11.5 to 16.0", "3.5-5.1"
   const twoSidedMatch = clean.match(/^([\d.]+)\s*(?:-|to)\s*([\d.]+)/i);
   if (twoSidedMatch) {
     const low = parseFloat(twoSidedMatch[1]);
@@ -102,7 +144,7 @@ export function parseReferenceRange(rawRange: string): ParsedReferenceRange {
     }
   }
 
-  // 5. Qualitative bounds: "Negative", "Nil", "Non-Reactive", "Normal", "Absent"
+  // 6. Qualitative bounds: "Negative", "Nil", "Non-Reactive", "Normal", "Absent"
   const qualRegex = /^(negative|nil|non-reactive|normal|absent|positive|reactive)/i;
   const qualMatch = clean.match(qualRegex);
   if (qualMatch) {
@@ -127,10 +169,10 @@ export function evaluateTestStatus(
   ageBucket: AgeBucket,
   reportFlag?: string | null
 ): { status: TestStatus; ageStraddleNote?: string } {
-  // 1. Explicit report critical / abnormal flags if clear
+  // 1. Explicit report critical / abnormal flags (Latin H/L, Greek Capital Eta Η \u0397, HIGH/LOW)
   if (reportFlag) {
     const flagUpper = reportFlag.toUpperCase().trim();
-    if (flagUpper === "H" || flagUpper === "HIGH") {
+    if (flagUpper === "H" || flagUpper === "HIGH" || flagUpper === "\u0397" || flagUpper === "Η") {
       return { status: "HIGH" };
     }
     if (flagUpper === "L" || flagUpper === "LOW") {
@@ -212,12 +254,19 @@ export function evaluateTestStatus(
     if (valStr === expected) {
       return { status: "NORMAL" };
     }
-    // If expected is negative/nil and value is positive/present/1+
+    // If expected is negative/nil/absent/non-reactive and value is positive/present/1+/reactive
     if (
       (expected === "negative" || expected === "nil" || expected === "absent" || expected === "non-reactive") &&
       (valStr.includes("positive") || valStr.includes("+") || valStr.includes("reactive") || valStr.includes("present"))
     ) {
       return { status: "HIGH" };
+    }
+    // If expected is positive/present and value is negative/absent
+    if (
+      (expected === "positive" || expected === "present" || expected === "reactive") &&
+      (valStr.includes("negative") || valStr.includes("absent") || valStr.includes("nil") || valStr.includes("non-reactive"))
+    ) {
+      return { status: "LOW" };
     }
     return { status: "UNSPECIFIED" };
   }
@@ -225,7 +274,7 @@ export function evaluateTestStatus(
   // Fallback: If report flag is present
   if (reportFlag) {
     const flagUpper = reportFlag.toUpperCase();
-    if (flagUpper.includes("H")) return { status: "HIGH" };
+    if (flagUpper.includes("H") || flagUpper.includes("\u0397")) return { status: "HIGH" };
     if (flagUpper.includes("L")) return { status: "LOW" };
   }
 

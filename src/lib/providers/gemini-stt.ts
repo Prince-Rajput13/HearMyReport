@@ -92,6 +92,10 @@ Instructions:
       const parsed: STTTranscriptResult = JSON.parse(responseText);
       return { ok: true, data: parsed };
     } catch (err: any) {
+      console.error(
+        `[GeminiSTT] Error (model: ${GEMINI_STT_MODEL}, status: ${err?.status || err?.statusCode || "unknown"}):`,
+        err?.message || err
+      );
       return {
         ok: false,
         code: "API_ERROR",

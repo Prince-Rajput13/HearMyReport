@@ -4,6 +4,7 @@ import { historyItems, reportSessions } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { encryptField } from "@/lib/crypto";
 import { notifyCloseAssociate } from "@/lib/alerts/notify";
+import { generateRAGBriefing } from "@/lib/engine/rag-briefing";
 import { assembleBriefingSentences } from "@/lib/engine/templates";
 import { DefaultPDFExtractor } from "@/lib/pdf/extract";
 import { sessionStore } from "@/lib/session-store";
@@ -137,13 +138,13 @@ export async function POST(req: Request) {
       );
     }
 
-    // 4. Assemble Deterministic Briefing Sentences
-    const briefingSentences = assembleBriefingSentences(
-      extractResult.tests,
-      extractResult.unparsedRows,
+    // 4. Assemble Grounded RAG Spoken Briefing (with deterministic fallback)
+    const briefingSentences = await generateRAGBriefing({
+      tests: extractResult.tests,
+      unparsedRows: extractResult.unparsedRows,
       reportLabel,
-      extractResult.scannedPages
-    );
+      scannedPages: extractResult.scannedPages,
+    });
 
     // 5. Pipelined Briefing Audio Verification:
     // Sections 1-2 (Disclaimer, Header, Counts) verified immediately for zero-wait playback; remaining verified in background

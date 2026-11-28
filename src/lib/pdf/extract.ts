@@ -41,7 +41,7 @@ function getGlossary(): GlossaryItem[] {
   return [];
 }
 
-function resolveCanonicalTest(testName: string): { canonicalName: string; ageSensitive: boolean } {
+export function resolveCanonicalTest(testName: string): { canonicalName: string; ageSensitive: boolean } {
   const glossary = getGlossary();
   const lowerName = testName.trim().toLowerCase();
 
@@ -64,6 +64,105 @@ function resolveCanonicalTest(testName: string): { canonicalName: string; ageSen
   }
 
   return { canonicalName: testName.trim(), ageSensitive: false };
+}
+
+export function parseResultField(
+  raw: string,
+  existingFlag?: string | null
+): {
+  valueRaw: string | number;
+  valueNum: number | null;
+  reportFlag: "HIGH" | "LOW" | null;
+} {
+  let cleaned = raw.trim();
+  let flag: "HIGH" | "LOW" | null = null;
+
+  // Check if existing flag passed
+  if (existingFlag) {
+    const ef = existingFlag.trim().toUpperCase();
+    if (ef === "H" || ef === "HIGH" || ef === "\u0397" || ef === "Η") {
+      flag = "HIGH";
+    } else if (ef === "L" || ef === "LOW") {
+      flag = "LOW";
+    }
+  }
+
+  // Check prefix in result column: Latin H/L, Greek Capital Eta Η (\u0397), \u03B7
+  const prefixMatch = cleaned.match(/^([Hh\u0397\u03B7Ll])\s+(.+)$/);
+  if (prefixMatch) {
+    const prefixChar = prefixMatch[1].toUpperCase();
+    if (prefixChar === "H" || prefixChar === "\u0397" || prefixChar === "Η") {
+      flag = "HIGH";
+    } else if (prefixChar === "L") {
+      flag = "LOW";
+    }
+    cleaned = prefixMatch[2].trim();
+  }
+
+  // Check comparator like "< 148", ">= 100", "> 100", "<= 5.7"
+  const compMatch = cleaned.match(/^([<>]=?)\s*([\d.]+)/);
+  if (compMatch) {
+    const num = parseFloat(compMatch[2]);
+    return {
+      valueRaw: cleaned,
+      valueNum: !isNaN(num) ? num : null,
+      reportFlag: flag,
+    };
+  }
+
+  // Check standard numeric string (remove commas)
+  const numVal = parseFloat(cleaned.replace(/,/g, ""));
+  if (!isNaN(numVal) && isFinite(numVal)) {
+    return {
+      valueRaw: numVal,
+      valueNum: numVal,
+      reportFlag: flag,
+    };
+  }
+
+  // Qualitative string (e.g. "Negative", "Present (+)", "Absent")
+  return {
+    valueRaw: cleaned,
+    valueNum: null,
+    reportFlag: flag,
+  };
+}
+
+const METHOD_MARKERS = [
+  "colorimetric",
+  "electrical impedance",
+  "calculated",
+  "chemiluminescence",
+  "clia",
+  "god-pod",
+  "god-pob",
+  "direct-ise",
+  "microscopic",
+  "immunoassay",
+  "hexokinase",
+  "enzymatic",
+  "immunoturbidimetry",
+  "eclia",
+];
+
+export function isMethodRow(text: string): boolean {
+  const lower = text.toLowerCase().trim();
+  if (/^method\s*:/i.test(lower)) return true;
+  for (const m of METHOD_MARKERS) {
+    if (lower === m || lower === `(${m})` || lower === `method: ${m}` || lower.startsWith(`method : ${m}`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function isInstrumentOrChromatogramPage(pageText: string): boolean {
+  const lower = pageText.toLowerCase();
+  return (
+    (lower.includes("bio-rad") && lower.includes("peak")) ||
+    (lower.includes("chromatogram") && lower.includes("retention time")) ||
+    (lower.includes("variant ii") && lower.includes("area %"))
+  );
 }
 
 interface RawTextItem {
@@ -122,9 +221,15 @@ export class DefaultPDFExtractor implements PDFExtractor {
       // Calculate total characters on this page
       const totalChars = rawItems.reduce((acc, it) => acc + (it.str ? it.str.trim().length : 0), 0);
 
-      // Scanned Detection: < 40 characters on the page
+      // Scanned Detection: strictly mark SCANNED_UNSUPPORTED ONLY if < 40 characters
       if (totalChars < 40) {
         scannedPages.push(pageNum);
+        continue;
+      }
+
+      // Check if instrument-only or chromatogram page
+      const pageFullText = rawItems.map((i) => i.str || "").join(" ");
+      if (isInstrumentOrChromatogramPage(pageFullText)) {
         continue;
       }
 
@@ -145,7 +250,6 @@ export class DefaultPDFExtractor implements PDFExtractor {
 
       // Group items into rows with 4pt y-tolerance
       const rows: TextRow[] = [];
-      // Sort items by y descending (top to bottom), then x ascending (left to right)
       items.sort((a, b) => b.y - a.y || a.x - b.x);
 
       for (const item of items) {
@@ -166,9 +270,10 @@ export class DefaultPDFExtractor implements PDFExtractor {
       // Sort rows top-to-bottom
       rows.sort((a, b) => b.y - a.y);
 
-      // Process rows to detect table data
+      const testsCountBefore = tests.length;
       let inTableSection = false;
       let pendingTestResult: Partial<TestResult> | null = null;
+      let hasTableHeaders = false;
 
       for (let rIdx = 0; rIdx < rows.length; rIdx++) {
         const row = rows[rIdx];
@@ -180,22 +285,39 @@ export class DefaultPDFExtractor implements PDFExtractor {
           (lowerRowText.includes("result") || lowerRowText.includes("observed") || lowerRowText.includes("value"))
         ) {
           inTableSection = true;
+          hasTableHeaders = true;
           continue;
         }
 
         // Detect end of table or footer
-        if (lowerRowText.includes("end of report") || lowerRowText.includes("doctor signature") || lowerRowText.includes("verified by")) {
+        if (
+          lowerRowText.includes("end of report") ||
+          lowerRowText.includes("doctor signature") ||
+          lowerRowText.includes("verified by")
+        ) {
           inTableSection = false;
           continue;
         }
 
+        // Skip method sub-lines
+        if (isMethodRow(row.text)) {
+          continue;
+        }
+
         // Header / meta info outside test rows
-        if (!inTableSection && (lowerRowText.includes("patient name") || lowerRowText.includes("dr.") || lowerRowText.includes("page "))) {
+        if (
+          !inTableSection &&
+          (lowerRowText.includes("patient name") || lowerRowText.includes("dr.") || lowerRowText.includes("page "))
+        ) {
           continue;
         }
 
         // Unparseable / corrupted row check
-        if (row.text.includes("### UNREADABLE") || row.text.includes("CORRUPT_DATA") || row.text.includes("ERR_PARSE")) {
+        if (
+          row.text.includes("### UNREADABLE") ||
+          row.text.includes("CORRUPT_DATA") ||
+          row.text.includes("ERR_PARSE")
+        ) {
           unparsedRows.push({
             rawText: row.text,
             pageNumber: pageNum,
@@ -205,12 +327,11 @@ export class DefaultPDFExtractor implements PDFExtractor {
         }
 
         // Attempt coordinate column parsing:
-        // Typical lab layout:
         // Col 1: Test Name (x < 240)
         // Col 2: Result Value (240 <= x < 340)
-        // Col 3: Flag / Indicator (320 <= x < 380) e.g. "H", "L", "CRITICAL"
+        // Col 3: Flag / Indicator (320 <= x < 380) e.g. "H", "L", "CRITICAL", "Η"
         // Col 4: Unit (370 <= x < 450)
-        // Col 5: Reference Range (x >= 450)
+        // Col 5: Reference Range (x >= 445)
         const nameItems = row.items.filter((it) => it.x < 235);
         const resultItems = row.items.filter((it) => it.x >= 235 && it.x < 340);
         const flagItems = row.items.filter((it) => it.x >= 335 && it.x < 375);
@@ -237,10 +358,8 @@ export class DefaultPDFExtractor implements PDFExtractor {
             pendingTestResult = null;
           }
 
-          // Parse numeric or qualitative value
-          const numVal = parseFloat(rawResult.replace(/,/g, ""));
-          const isNum = !isNaN(numVal) && isFinite(numVal);
-
+          // Parse numeric or qualitative value and normalize flags (H, L, Greek Eta Η)
+          const { valueRaw, valueNum, reportFlag } = parseResultField(rawResult, rawFlag);
           const { canonicalName, ageSensitive } = resolveCanonicalTest(testName);
           const parsedRange = parseReferenceRange(rawRange);
 
@@ -252,11 +371,11 @@ export class DefaultPDFExtractor implements PDFExtractor {
           pendingTestResult = {
             name: testName,
             canonicalName,
-            value: isNum ? numVal : rawResult,
-            numericValue: isNum ? numVal : null,
+            value: valueRaw,
+            numericValue: valueNum,
             unit,
             referenceRangeText: rawRange,
-            flagFromReport: rawFlag.length > 0 ? rawFlag : null,
+            flagFromReport: reportFlag,
             ageSensitive,
             pageNumber: pageNum,
             bbox: {
@@ -271,7 +390,6 @@ export class DefaultPDFExtractor implements PDFExtractor {
           // If the range might be multi-line (e.g. age banded), check next line
           const nextRow = rows[rIdx + 1];
           if (nextRow && !nextRow.items.some((it) => it.x >= 235 && it.x < 340)) {
-            // Next row has no result, might be continuation
             continue;
           }
 
@@ -284,6 +402,52 @@ export class DefaultPDFExtractor implements PDFExtractor {
       if (pendingTestResult && pendingTestResult.name) {
         finalizeTest(pendingTestResult, ageBucket, pageNum, tests);
         pendingTestResult = null;
+      }
+
+      // Line-pattern fallback parser if column clustering found 0 rows on a page that had table headers
+      if (tests.length === testsCountBefore && hasTableHeaders) {
+        for (const row of rows) {
+          if (isMethodRow(row.text)) continue;
+          if (row.text.includes("### UNREADABLE")) continue;
+
+          // Check if line matches "<Test Name> [H/L/Η] <Value> [Unit] <Range>"
+          const lineMatch = row.text.match(
+            /^([A-Za-z0-9\s,()-]{3,35}?)\s+([Hh\u0397Ll]\s+[<>]?\s*[\d.]+|[<>]?\s*[\d.]+|Present\s*(?:\(\+*\))?|Absent|Negative|Positive)\s*([A-Za-z/%³⁶µ0-9^.-]*)\s*(.*)$/
+          );
+
+          if (lineMatch) {
+            const rawName = lineMatch[1].trim();
+            const rawVal = lineMatch[2].trim();
+            const rawU = lineMatch[3].trim();
+            const rawR = lineMatch[4].trim();
+
+            if (rawName.length >= 2 && !rawName.toLowerCase().includes("page")) {
+              const { valueRaw, valueNum, reportFlag } = parseResultField(rawVal);
+              const { canonicalName, ageSensitive } = resolveCanonicalTest(rawName);
+              const parsedRange = parseReferenceRange(rawR);
+
+              const candidate: Partial<TestResult> = {
+                name: rawName,
+                canonicalName,
+                value: valueRaw,
+                numericValue: valueNum,
+                unit: rawU,
+                referenceRangeText: rawR,
+                flagFromReport: reportFlag,
+                ageSensitive,
+                pageNumber: pageNum,
+                bbox: {
+                  page: pageNum,
+                  x: 0,
+                  y: row.y,
+                  width: 500,
+                  height: 12,
+                },
+              };
+              finalizeTest(candidate, ageBucket, pageNum, tests);
+            }
+          }
+        }
       }
     }
 
@@ -307,7 +471,7 @@ function finalizeTest(
 ) {
   if (!candidate.name) return;
 
-  // Always re-parse reference range from the accumulated referenceRangeText
+  // Re-parse reference range from candidate's referenceRangeText
   const parsedRange = parseReferenceRange(candidate.referenceRangeText || "");
   const { status, ageStraddleNote } = evaluateTestStatus(
     candidate.value ?? "",

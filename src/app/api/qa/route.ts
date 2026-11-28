@@ -7,8 +7,10 @@ import { resolveQuestion } from "@/lib/engine/qa-ladder";
 import { buildFactualResultSentence } from "@/lib/engine/templates";
 import { sttProvider } from "@/lib/providers";
 import { sessionStore } from "@/lib/session-store";
-import { verifyAudioRoundTrip } from "@/lib/voice/verify";
+import { verifyAudioRoundTrip, verifyClaimText } from "@/lib/voice/verify";
 import { Citation, QAResponse } from "@/types/domain";
+import { GEMINI_LLM_MODEL } from "@/config/models";
+import { GoogleGenAI } from "@google/genai";
 import * as crypto from "crypto";
 import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
@@ -160,6 +162,55 @@ export async function POST(req: Request) {
       }
 
       spokenText = responseParts.join(" ");
+
+      // Grounded RAG spoken Q&A with Gemini when API key is active
+      const apiKey = process.env.GEMINI_API_KEY?.trim();
+      if (apiKey) {
+        try {
+          const client = new GoogleGenAI({ apiKey });
+          const testContext = ladderResult.matchedTests.map((t) => ({
+            name: t.name,
+            value: t.value,
+            unit: t.unit,
+            range: t.referenceRangeText,
+            status: t.status,
+            page: t.pageNumber,
+          }));
+          const prompt = `You are a medical lab explainer answering an Indian patient's question about their lab report.
+Strict Rules:
+1. Answer using ONLY the retrieved test results below. Never invent numbers, units, tests, or normal ranges.
+2. State the test name, exact value, unit, and whether it is within or outside the report's range.
+3. In 1 sentence, explain what the test biologically measures.
+4. Do NOT diagnose diseases or prescribe medicines. Use hedged verbs (can, may, might, usually).
+5. Include a reminder to discuss with their doctor.
+6. Keep the answer concise and clear so it is comfortable to listen to.
+
+Retrieved Tests:
+${JSON.stringify(testContext, null, 2)}
+
+User Question: "${transcript}"
+
+Spoken Answer:`;
+
+          const response = await client.models.generateContent({
+            model: GEMINI_LLM_MODEL,
+            contents: [{ role: "user", parts: [{ text: prompt }] }],
+            config: {
+              temperature: 0,
+            },
+          });
+
+          const candidateText = response.text?.trim();
+          if (candidateText) {
+            const verifyCheck = verifyClaimText(candidateText, ladderResult.matchedTests[0]);
+            if (verifyCheck.valid) {
+              spokenText = candidateText;
+            }
+          }
+        } catch (ragErr: any) {
+          console.warn(`[RAG-QA] Falling back to deterministic ladder explanation:`, ragErr?.message);
+        }
+      }
     } else {
       spokenText = "I could not find that test in your report. Please check the spelling or ask about tests shown on screen.";
     }

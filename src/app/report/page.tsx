@@ -2,9 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import { BriefingViewer } from "@/components/report/BriefingViewer";
+import { ReportSidebar } from "@/components/report/ReportSidebar";
+import { InlineQAChat } from "@/components/qa/InlineQAChat";
 import { AudioPlayer } from "@/components/audio/AudioPlayer";
 import { NavBar } from "@/components/navbar/NavBar";
-import { SeverityBar } from "@/components/ui/SeverityBar";
 import { useSession } from "@/lib/auth-client";
 import { useReportStore } from "@/store/useReportStore";
 import { FileText, Play, UploadCloud } from "lucide-react";
@@ -165,77 +166,36 @@ export default function ReportPage() {
     );
   }
 
-  // Summary counts
-  const criticalCount = tests.filter((t) => t.deviationLevel === "CRITICAL").length;
-  const abnormalCount = tests.filter((t) => t.status === "HIGH" || t.status === "LOW").length;
-  const normalCount = tests.filter((t) => t.status === "NORMAL").length;
-  const totalPages = Math.max(
-    ...tests.map((t) => t.pageNumber),
-    ...(scannedPages || []),
-    1
-  );
-
   return (
-    <div className="min-h-screen flex flex-col bg-cream text-ink pb-28">
+    <div className="min-h-screen flex flex-col bg-cream text-ink pb-32">
       <NavBar />
 
-      <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 py-8">
+      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 py-8">
         {/* Two-Column Desktop Layout */}
-        <div className="flex flex-col lg:flex-row items-start gap-8 lg:gap-12">
-          {/* Left Summary Rail (Sticky on Desktop) */}
-          <aside className="w-full lg:w-72 shrink-0 bg-paper rounded-panel border border-line p-5 sm:p-6 space-y-6 lg:sticky lg:top-20 self-start">
-            <div className="space-y-1">
-              <span className="text-xs font-semibold text-ink-muted">Lab report</span>
-              <h1 className="font-serif font-bold text-xl text-ink leading-snug">
-                {reportLabel || "Diagnostic lab report"}
-              </h1>
-              <p className="text-xs text-ink-muted pt-1">
-                {totalPages} {totalPages === 1 ? "page" : "pages"}
-              </p>
-            </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Main Reading Column (~68% / 65ch reading column) */}
+          <div className="lg:col-span-8 space-y-10 max-w-[68ch]">
+            {/* Spoken RAG Briefing */}
+            <BriefingViewer />
 
-            {/* Severity counts bar */}
-            <div className="pt-2 border-t border-line">
-              <SeverityBar
-                total={tests.length}
-                inRange={normalCount}
-                outsideRange={abnormalCount}
-                needsAttention={criticalCount}
-              />
-            </div>
+            {/* Inline Voice & Chat Q&A Session */}
+            <InlineQAChat />
+          </div>
 
-            {/* Couldn't Read Summary Section */}
-            {(unparsedRows.length > 0 || scannedPages.length > 0) && (
-              <div className="pt-4 border-t border-line space-y-2">
-                <span className="text-xs font-bold text-ink-muted">Couldn&apos;t read</span>
-                <ul className="text-xs text-ink-muted space-y-1">
-                  {unparsedRows.map((r, i) => (
-                    <li key={`unparsed-${i}`}>• Page {r.pageNumber} row</li>
-                  ))}
-                  {scannedPages.map((pageNum) => (
-                    <li key={`scanned-${pageNum}`}>• Page {pageNum}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {/* Active Age Bracket notice and action */}
-            <div className="pt-4 border-t border-line text-xs text-ink-muted space-y-1.5">
-              <div>
-                <span>Age bracket: </span>
-                <strong className="text-ink">{ageBucket} years</strong>
-              </div>
-              <Link
-                href="/settings"
-                className="text-teal hover:underline font-semibold block"
-              >
-                Change age group
-              </Link>
-            </div>
+          {/* Sticky Sidebar (~32%): Report Overview & Top 5 Priority Issues */}
+          <aside className="lg:col-span-4 lg:sticky lg:top-20 space-y-6">
+            <ReportSidebar />
 
             {/* Upload another PDF action */}
-            <div className="pt-4 border-t border-line space-y-2">
-              <label className="w-full py-2.5 px-3 rounded-control bg-cream hover:bg-line/40 text-ink text-xs font-bold border border-line flex items-center justify-center gap-1.5 cursor-pointer transition-colors text-center">
+            <div className="bg-paper rounded-panel border border-line p-5 space-y-3 shadow-sm">
+              <div className="text-xs text-ink-muted flex items-center justify-between">
+                <span>Age bracket: <strong className="text-ink">{ageBucket} yrs</strong></span>
+                <Link href="/settings" className="text-teal hover:underline font-semibold">
+                  Change
+                </Link>
+              </div>
+
+              <label className="w-full py-2.5 px-3 rounded-control bg-cream hover:bg-line/40 text-ink text-xs font-bold border border-line flex items-center justify-center gap-1.5 cursor-pointer transition-colors text-center focus-within:outline-teal">
                 <UploadCloud className="w-4 h-4 text-ink-muted" />
                 <span>Upload another report</span>
                 <input
@@ -246,18 +206,14 @@ export default function ReportPage() {
                   className="hidden"
                 />
               </label>
+
               {demoLoading && (
                 <p className="text-xs text-ink-muted text-center animate-pulse">
-                  Analyzing report...
+                  Analyzing uploaded report...
                 </p>
               )}
             </div>
           </aside>
-
-          {/* Main Reading Column (about 65 characters wide) */}
-          <div className="flex-1 min-w-0">
-            <BriefingViewer />
-          </div>
         </div>
       </main>
 

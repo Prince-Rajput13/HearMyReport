@@ -76,6 +76,10 @@ ${retryReason ? `PREVIOUS ATTEMPT REJECTED FOR REASON: ${retryReason}. Please fi
       const parsed: ExplainOutput = JSON.parse(responseText);
       return { ok: true, data: parsed };
     } catch (err: any) {
+      console.error(
+        `[GeminiLLM] Error (model: ${GEMINI_LLM_MODEL}, status: ${err?.status || err?.statusCode || "unknown"}):`,
+        err?.message || err
+      );
       return {
         ok: false,
         code: "API_ERROR",

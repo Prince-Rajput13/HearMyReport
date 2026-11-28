@@ -7,7 +7,7 @@ export class GeminiTTSProvider implements TTSProvider {
   private getClient(): GoogleGenAI | null {
     const key = process.env.GEMINI_API_KEY?.trim();
     if (!key) return null;
-    return new GoogleGenAI({ apiKey: key });
+    return new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: "v1beta" } });
   }
 
   async synthesize(text: string): Promise<ProviderResult<TTSAudioResult>> {
@@ -28,7 +28,7 @@ export class GeminiTTSProvider implements TTSProvider {
             role: "user",
             parts: [
               {
-                text: `You are a calm, reassuring, and articulate female doctor speaking to an adult patient in India. Speak at a comfortable, unhurried pace with warmth and clarity. Never sound robotic or monotone. Now read the following medical briefing text exactly as written: "${text}"`,
+                text: text.trim(),
               },
             ],
           },
@@ -49,6 +49,7 @@ export class GeminiTTSProvider implements TTSProvider {
       const audioPart = parts.find((p: any) => p.inlineData && p.inlineData.data);
 
       if (!audioPart || !audioPart.inlineData?.data) {
+        console.error(`[GeminiTTS] No audio data returned (model: ${GEMINI_TTS_MODEL})`);
         return {
           ok: false,
           code: "API_ERROR",
@@ -67,6 +68,10 @@ export class GeminiTTSProvider implements TTSProvider {
         },
       };
     } catch (err: any) {
+      console.error(
+        `[GeminiTTS] Error (model: ${GEMINI_TTS_MODEL}, status: ${err?.status || err?.statusCode || "unknown"}):`,
+        err?.message || err
+      );
       return {
         ok: false,
         code: "API_ERROR",

@@ -35,6 +35,7 @@ COPY --from=builder /app/tsconfig.json ./tsconfig.json
 COPY --from=builder /app/src ./src
 COPY --from=builder /app/data ./data
 COPY --from=builder /app/scripts ./scripts
+COPY --from=builder /app/tests ./tests
 
 EXPOSE 3000
 
