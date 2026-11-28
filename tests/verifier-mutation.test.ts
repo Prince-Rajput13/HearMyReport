@@ -7,6 +7,7 @@ import {
   verifyClaimText,
   verifyTranscriptMatch,
 } from "../src/lib/voice/verify";
+import { assembleBriefingSentences, buildAgeSensitiveSentence } from "../src/lib/engine/templates";
 import { TestResult } from "../src/types/domain";
 
 async function runVerifierMutationTests() {
@@ -161,6 +162,70 @@ async function runVerifierMutationTests() {
   setCachedClip("generic-test-clip-1", fakeWav, disclaimerText, "session-test");
   assert(sharedGenericClips.has("generic-test-clip-1"), "Generic disclaimer stored in shared generic cache");
   assert(getCachedClip("generic-test-clip-1") !== undefined, "Cached clip retrieved successfully");
+
+  // 8. Phase B: Age-Sensitive Single Note & Plain Status Words ("well above/below")
+  console.log("\n--- 8. Phase B: Age Note Once & Plain English Status Word Checks ---");
+  const ageSensitiveTest1: TestResult = {
+    ...potassiumTest,
+    ageSensitive: true,
+  };
+  const ageSensitiveTest2: TestResult = {
+    ...hemoglobinTest,
+    name: "Alkaline Phosphatase",
+    canonicalName: "ALP",
+    value: 160,
+    numericValue: 160,
+    unit: "U/L",
+    status: "HIGH",
+    deviationLevel: "MARKED",
+    ageSensitive: true,
+  };
+
+  // When multiple abnormal tests are age-sensitive, age note appears exactly once
+  const briefingWithAge = assembleBriefingSentences([ageSensitiveTest1, ageSensitiveTest2], []);
+  const ageNotePattern = buildAgeSensitiveSentence();
+  const ageNoteCount = briefingWithAge.filter((s) => s.text.includes(ageNotePattern)).length;
+  assert(ageNoteCount === 1, "If any abnormal result is age-sensitive, note appears exactly once");
+
+  // When no abnormal tests are age-sensitive, age note does not appear
+  const briefingWithoutAge = assembleBriefingSentences([potassiumTest, hemoglobinTest], []);
+  const noAgeCount = briefingWithoutAge.filter((s) => s.text.includes(ageNotePattern)).length;
+  assert(noAgeCount === 0, "If no abnormal result is age-sensitive, note does not appear");
+
+  // Verifier status-word check accepts 'well above' and 'slightly below'
+  const claimAboveRes = verifyClaimText(
+    "Your Serum Potassium is 6.2, well above the report's range of 3.5 - 5.1.",
+    potassiumTest
+  );
+  assert(claimAboveRes.valid === true, "verifyClaimText passes with 'well above'");
+
+  const claimBelowRes = verifyClaimText(
+    "Your Platelets is 142, slightly below the report's range of 150 - 450.",
+    plateletTest
+  );
+  assert(claimBelowRes.valid === true, "verifyClaimText passes with 'slightly below'");
+
+  // Mutation check: Flipped direction with 'well below' for a HIGH test is strictly rejected
+  const mutatedWellBelow = verifyTranscriptMatch(
+    "your potassium is 6.2, well below the report's range",
+    "Your Potassium is 6.2, well above the report's range.",
+    potassiumTest
+  );
+  assert(
+    mutatedWellBelow.passed === false && mutatedWellBelow.reason?.includes("Polarity inversion") === true,
+    "Mutation rejected: 'well below' rejected for HIGH test"
+  );
+
+  // Mutation check: Flipped direction with 'well above' for a LOW test is strictly rejected
+  const mutatedWellAbove = verifyTranscriptMatch(
+    "your hemoglobin is 7.4, well above the report's range",
+    "Your Hemoglobin is 7.4, well below the report's range.",
+    hemoglobinTest
+  );
+  assert(
+    mutatedWellAbove.passed === false && mutatedWellAbove.reason?.includes("Polarity inversion") === true,
+    "Mutation rejected: 'well above' rejected for LOW test"
+  );
 
   console.log("\n=================================================");
   console.log(`VERIFIER MUTATION SCORE: ${passedTests} / ${totalTests} (100% MUTATIONS REJECTED)`);

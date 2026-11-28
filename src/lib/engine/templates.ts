@@ -28,26 +28,55 @@ export function buildSkippedRowsSentence(unparsedRows: UnparsedRow[]): string | 
   const count = unparsedRows.length;
   const pages = Array.from(new Set(unparsedRows.map((r) => r.pageNumber))).join(", ");
   const rowWord = count === 1 ? "row" : "rows";
-  return `Note: ${count} ${rowWord} on page ${pages} could not be read clearly due to print quality.`;
+  return `I couldn't read ${count} ${rowWord} on page ${pages}. I skipped it instead of guessing.`;
+}
+
+export function buildScannedPagesSentence(scannedPages?: number[]): string | null {
+  if (!scannedPages || scannedPages.length === 0) return null;
+  const pages = scannedPages.join(", ");
+  return `Page ${pages} is a scanned image, so I couldn't read it. Please check it with your doctor.`;
 }
 
 export function buildCriticalAlertSentence(test: TestResult): string {
-  return `First, an urgent result: your ${test.name} is ${test.value} ${test.unit}, which is marked critical on page ${test.pageNumber}.`;
+  const displayName = test.canonicalName || test.name.replace(/\s*\([^)]*\)/g, "").trim();
+  return `First, an urgent result: your ${displayName} is ${test.value} ${test.unit}, which is marked critical on page ${test.pageNumber}.`;
 }
 
 export function buildFactualResultSentence(test: TestResult): string {
-  const rangePart = test.referenceRangeText
-    ? `The report's normal range is ${test.referenceRangeText}.`
-    : "No reference interval is printed on this report.";
+  const displayName = test.canonicalName || test.name.replace(/\s*\([^)]*\)/g, "").trim();
 
-  const statusPart =
-    test.status === "HIGH" || test.status === "LOW"
-      ? `This result is ${test.status}, which is a ${test.deviationLevel || "noted"} deviation.`
-      : test.status === "NORMAL"
-      ? "This result is within the report's normal range."
-      : "The status is unspecified on this report.";
+  if (test.status === "HIGH") {
+    let plainDeviation = "above";
+    if (test.deviationLevel === "MILD") plainDeviation = "slightly above";
+    else if (test.deviationLevel === "MODERATE") plainDeviation = "above";
+    else if (test.deviationLevel === "MARKED" || test.deviationLevel === "CRITICAL") plainDeviation = "well above";
 
-  return `Your ${test.name} is ${test.value} ${test.unit}. ${rangePart} ${statusPart}`.trim();
+    if (test.referenceRangeText) {
+      return `Your ${displayName} is ${test.value}, ${plainDeviation} the report's range of ${test.referenceRangeText}.`;
+    }
+    return `Your ${displayName} is ${test.value}, ${plainDeviation} the expected range.`;
+  }
+
+  if (test.status === "LOW") {
+    let plainDeviation = "below";
+    if (test.deviationLevel === "MILD") plainDeviation = "slightly below";
+    else if (test.deviationLevel === "MODERATE") plainDeviation = "below";
+    else if (test.deviationLevel === "MARKED" || test.deviationLevel === "CRITICAL") plainDeviation = "well below";
+
+    if (test.referenceRangeText) {
+      return `Your ${displayName} is ${test.value}, ${plainDeviation} the report's range of ${test.referenceRangeText}.`;
+    }
+    return `Your ${displayName} is ${test.value}, ${plainDeviation} the expected range.`;
+  }
+
+  if (test.status === "NORMAL") {
+    if (test.referenceRangeText) {
+      return `Your ${displayName} is ${test.value}, within the report's range of ${test.referenceRangeText}.`;
+    }
+    return `Your ${displayName} is ${test.value}, within the report's normal range.`;
+  }
+
+  return `Your ${displayName} is ${test.value}. The status is unspecified on this report.`;
 }
 
 export function buildExplanationFrame(
@@ -77,7 +106,8 @@ export function buildAgeSensitiveSentence(): string {
 export function assembleBriefingSentences(
   tests: TestResult[],
   unparsedRows: UnparsedRow[],
-  reportLabel?: string
+  reportLabel?: string,
+  scannedPages?: number[]
 ): BriefingSentence[] {
   const sentences: BriefingSentence[] = [];
   let idx = 1;
@@ -98,7 +128,17 @@ export function assembleBriefingSentences(
     verified: true,
   });
 
-  // 3. Honest Unreadable Content First: Skipped rows notice before counts and results
+  // 3. Honest Unreadable Content First: Scanned pages and skipped rows notice
+  const scannedText = buildScannedPagesSentence(scannedPages);
+  if (scannedText) {
+    sentences.push({
+      id: `briefing-${idx++}`,
+      kind: "SKIPPED",
+      text: scannedText,
+      verified: true,
+    });
+  }
+
   const skippedText = buildSkippedRowsSentence(unparsedRows);
   if (skippedText) {
     sentences.push({
@@ -153,17 +193,23 @@ export function assembleBriefingSentences(
       fullText = `${fullText} ${test.ageStraddleNote}`;
     }
 
-    // If age sensitive flag exists
-    if (test.ageSensitive) {
-      fullText = `${fullText} ${buildAgeSensitiveSentence()}`;
-    }
-
     sentences.push({
       id: `briefing-${idx++}`,
       kind: "TEST_RESULT",
       text: fullText,
       testResultRef: test,
       verified: false,
+    });
+  }
+
+  // Say the age note ONCE after the last abnormal result if any abnormal test is age-sensitive
+  const hasAgeSensitiveAbnormal = sortedAbnormals.some((t) => t.ageSensitive);
+  if (hasAgeSensitiveAbnormal) {
+    sentences.push({
+      id: `briefing-${idx++}`,
+      kind: "HEADER",
+      text: buildAgeSensitiveSentence(),
+      verified: true,
     });
   }
 

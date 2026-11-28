@@ -161,11 +161,11 @@ export function verifyClaimText(
     }
   }
 
-  // Check status presence for abnormal results
-  if (test.status === "HIGH" && !textLower.includes("high")) {
-    errors.push(`Claim text for HIGH test does not mention "high".`);
-  } else if (test.status === "LOW" && !textLower.includes("low")) {
-    errors.push(`Claim text for LOW test does not mention "low".`);
+  // Check status presence for abnormal results (accepts high/above/elevated and low/below/reduced)
+  if (test.status === "HIGH" && !(textLower.includes("high") || textLower.includes("above") || textLower.includes("elevated"))) {
+    errors.push(`Claim text for HIGH test does not mention "high" or "above".`);
+  } else if (test.status === "LOW" && !(textLower.includes("low") || textLower.includes("below") || textLower.includes("reduced"))) {
+    errors.push(`Claim text for LOW test does not mention "low" or "below".`);
   }
 
   return {
@@ -260,12 +260,12 @@ export function verifyTranscriptMatch(
       }
     }
 
-    // 3. Medical term check
+    // 3. Medical term check (check words that exist in the original sentence)
     const testWords = test.name.toLowerCase().split(/\s+/).filter((w) => w.length > 3);
     const missingWords: string[] = [];
     for (const w of testWords) {
       const cleanW = w.replace(/[^a-z0-9]/g, "");
-      if (cleanW.length > 3 && !normTranscript.includes(cleanW)) {
+      if (cleanW.length > 3 && normOriginal.includes(cleanW) && !normTranscript.includes(cleanW)) {
         missingWords.push(w);
       }
     }

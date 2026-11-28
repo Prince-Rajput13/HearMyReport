@@ -140,7 +140,8 @@ export async function POST(req: Request) {
     const briefingSentences = assembleBriefingSentences(
       extractResult.tests,
       extractResult.unparsedRows,
-      reportLabel
+      reportLabel,
+      extractResult.scannedPages
     );
 
     // 5. Pipelined Briefing Audio Verification:
