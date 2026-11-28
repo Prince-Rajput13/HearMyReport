@@ -336,7 +336,7 @@ export function PushToTalkButton({ onSuggestedQuestionClick }: PushToTalkButtonP
             }}
             disabled={recordingState === "PROCESSING"}
             aria-label={recordingState === "RECORDING" ? "Release to send question" : "Press and hold to speak"}
-            className={`relative z-10 w-16 h-16 rounded-full flex items-center justify-center text-cream transition-all cursor-pointer shadow-sm active:scale-95 focus-visible:outline-teal ${
+            className={`relative z-10 w-16 h-16 rounded-full flex items-center justify-center text-cream transition-all cursor-pointer active:scale-95 focus-visible:outline-teal ${
               recordingState === "RECORDING"
                 ? "bg-rose ring-4 ring-rose-tint"
                 : recordingState === "PROCESSING"

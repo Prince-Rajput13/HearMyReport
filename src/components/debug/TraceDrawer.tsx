@@ -19,7 +19,7 @@ export function TraceDrawer() {
     return (
       <button
         onClick={() => setTraceDrawerOpen(true)}
-        className="fixed bottom-6 right-6 z-40 px-3.5 py-2 rounded-control bg-paper text-ink font-bold text-xs flex items-center gap-2 shadow-sm hover:bg-cream transition-colors border border-line active:scale-95 cursor-pointer"
+        className="fixed bottom-6 right-6 z-40 px-3.5 py-2 rounded-control bg-paper text-ink font-bold text-xs flex items-center gap-2 hover:bg-cream transition-colors border border-line active:scale-95 cursor-pointer"
       >
         <Code className="w-3.5 h-3.5 text-teal" />
         <span>Clinical trace audit</span>
@@ -29,7 +29,7 @@ export function TraceDrawer() {
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-ink/40 backdrop-blur-xs flex justify-end">
-      <div className="w-full max-w-xl bg-paper h-full shadow-md flex flex-col border-l border-line animate-in slide-in-from-right duration-200">
+      <div className="w-full max-w-xl bg-paper h-full flex flex-col border-l border-line animate-in slide-in-from-right duration-200">
         {/* Drawer Header */}
         <div className="p-4 border-b border-line flex items-center justify-between bg-cream">
           <div className="flex items-center gap-2">

@@ -197,7 +197,7 @@ export default function SettingsPage() {
           <button
             type="submit"
             disabled={saving}
-            className="w-full py-3.5 rounded-control bg-teal hover:opacity-90 disabled:opacity-50 text-paper font-bold text-sm transition-opacity cursor-pointer"
+            className="w-full py-3.5 rounded-control bg-teal hover:opacity-90 disabled:opacity-50 text-cream font-bold text-sm transition-opacity cursor-pointer focus-visible:outline-teal"
           >
             {saving ? "Saving changes..." : "Save settings"}
           </button>

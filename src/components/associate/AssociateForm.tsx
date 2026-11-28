@@ -72,7 +72,7 @@ export function AssociateForm({
         >
           <span
             aria-hidden="true"
-            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-cream shadow-xs transition duration-200 ease-in-out ${
+            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-cream transition duration-200 ease-in-out ${
               optIn ? "translate-x-5" : "translate-x-0"
             }`}
           />

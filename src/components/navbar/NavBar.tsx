@@ -67,7 +67,7 @@ export function NavBar() {
             <path d="M22 12h-2" />
           </svg>
           <div className="flex items-center gap-2">
-            <span className="font-serif font-bold text-xl text-ink tracking-tight">
+            <span className="font-serif font-bold text-xl text-ink">
               HearMyReport
             </span>
             {isDemoActive && (

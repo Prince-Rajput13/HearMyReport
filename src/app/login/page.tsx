@@ -272,7 +272,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full mt-3 py-3 rounded-control bg-teal hover:opacity-90 disabled:opacity-50 text-paper font-bold text-sm transition-opacity cursor-pointer"
+                className="w-full mt-3 py-3 rounded-control bg-teal hover:opacity-90 disabled:opacity-50 text-cream font-bold text-sm transition-opacity cursor-pointer focus-visible:outline-teal"
               >
                 {loading ? "Processing..." : isRegister ? "Create account" : "Sign in"}
               </button>

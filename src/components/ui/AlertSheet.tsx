@@ -46,7 +46,7 @@ export function AlertSheet({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-paper rounded-panel border border-line shadow-xl p-6 sm:p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150"
+        className="w-full max-w-lg bg-paper rounded-panel border border-line p-6 sm:p-7 space-y-5 animate-in fade-in zoom-in-95 duration-150"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between pb-3 border-b border-line">
