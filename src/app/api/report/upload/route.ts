@@ -1,5 +1,5 @@
 import { db } from "@/db";
-import { reportSessions } from "@/db/schema";
+import { historyItems, reportSessions } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { notifyCloseAssociate } from "@/lib/alerts/notify";
 import { assembleBriefingSentences } from "@/lib/engine/templates";
@@ -139,6 +139,34 @@ export async function POST(req: Request) {
       console.warn("Could not persist reportSession to DB (running offline/in-memory):", dbErr);
     }
 
+    // 7b. Persist briefing sentences as history items
+    try {
+      const briefingHistoryValues = verifiedBriefing.map((sentence) => ({
+        id: crypto.randomUUID(),
+        reportSessionId: sessionId,
+        userId,
+        kind: sentence.kind === "ALERT" ? "ALERT" : "BRIEFING",
+        userQuestionText: null,
+        spokenText: sentence.text,
+        citationsJson: sentence.testResultRef ? JSON.stringify([{
+          testName: sentence.testResultRef.name,
+          value: String(sentence.testResultRef.value),
+          unit: sentence.testResultRef.unit,
+          range: sentence.testResultRef.referenceRangeText,
+          status: sentence.testResultRef.status,
+          page: sentence.testResultRef.pageNumber,
+        }]) : null,
+        verified: sentence.verified,
+        createdAt: new Date(),
+      }));
+      
+      if (briefingHistoryValues.length > 0) {
+        await db.insert(historyItems).values(briefingHistoryValues);
+      }
+    } catch (dbErr) {
+      console.warn("Could not persist briefing history items to DB:", dbErr);
+    }
+
     // 8. Trigger Close Associate Alert if any result is CRITICAL
     const criticalTest = extractResult.tests.find((t) => t.deviationLevel === "CRITICAL");
     let associateAlert = null;
@@ -162,6 +190,7 @@ export async function POST(req: Request) {
       briefing: verifiedBriefing,
       unparsedRows: extractResult.unparsedRows,
       scannedPages: extractResult.scannedPages,
+      tests: extractResult.tests,
       isFullyScanned: false,
       associateAlert,
     });

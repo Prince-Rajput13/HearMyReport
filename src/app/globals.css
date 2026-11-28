@@ -1,19 +1,24 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #0f172a;
-  --muted: #f1f5f9;
-  --muted-foreground: #475569;
-  --primary: #0284c7;
-  --primary-foreground: #ffffff;
-  --destructive: #dc2626;
-  --destructive-foreground: #ffffff;
-  --warning: #d97706;
-  --warning-foreground: #ffffff;
-  --success: #16a34a;
-  --success-foreground: #ffffff;
-  --border: #cbd5e1;
+  --background: #FAFAFA;
+  --foreground: #111827;
+  --muted: #F3F4F6;
+  --muted-foreground: #4B5563;
+  --primary: #DC2626;
+  --primary-foreground: #FFFFFF;
+  --primary-hover: #B91C1C;
+  --primary-soft: #FEF2F2;
+  --primary-border: #FECACA;
+  --destructive: #DC2626;
+  --destructive-foreground: #FFFFFF;
+  --warning: #D97706;
+  --warning-foreground: #FFFFFF;
+  --success: #059669;
+  --success-foreground: #FFFFFF;
+  --success-soft: #ECFDF5;
+  --border: #E5E7EB;
+  --card: #FFFFFF;
 }
 
 @theme inline {
@@ -30,17 +35,38 @@
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-border: var(--border);
+  --color-card: var(--card);
 }
 
 body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  line-height: 1.6;
+  line-height: 1.65;
 }
 
-/* Accessible focus rings */
+/* Accessible focus rings in clinical red */
 *:focus-visible {
-  outline: 3px solid #0284c7;
+  outline: 3px solid #DC2626;
   outline-offset: 3px;
+}
+
+/* Smooth scrolling */
+html {
+  scroll-behavior: smooth;
+}
+
+/* Audio wave animation */
+@keyframes audioWave {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.audio-wave-bar {
+  animation: audioWave 0.8s ease-in-out infinite;
+  transform-origin: bottom;
 }

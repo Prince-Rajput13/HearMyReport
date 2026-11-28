@@ -34,6 +34,7 @@ interface ReportStoreState {
   scannedPages: number[];
   briefingSentences: BriefingSentence[];
   associateAlert: AlertNotificationResult | null;
+  demoMode: boolean;
 
   // Briefing Playback state
   currentSentenceIndex: number;
@@ -71,6 +72,7 @@ interface ReportStoreState {
   setTraceDrawerOpen: (open: boolean) => void;
   setLatestResolutionTrace: (trace: string[]) => void;
   setAgeBucket: (bucket: AgeBucket) => void;
+  setDemoMode: (demoMode: boolean) => void;
   resetAll: () => void;
 }
 
@@ -85,6 +87,7 @@ export const useReportStore = create<ReportStoreState>()(
       scannedPages: [],
       briefingSentences: [],
       associateAlert: null,
+      demoMode: false,
 
       currentSentenceIndex: 0,
       playbackState: "IDLE",
@@ -148,6 +151,8 @@ export const useReportStore = create<ReportStoreState>()(
 
       setAgeBucket: (ageBucket) => set({ ageBucket }),
 
+      setDemoMode: (demoMode) => set({ demoMode }),
+
       resetAll: () =>
         set({
           sessionId: null,
@@ -157,6 +162,7 @@ export const useReportStore = create<ReportStoreState>()(
           scannedPages: [],
           briefingSentences: [],
           associateAlert: null,
+          demoMode: false,
           currentSentenceIndex: 0,
           playbackState: "IDLE",
           recordingState: "IDLE",
@@ -172,6 +178,13 @@ export const useReportStore = create<ReportStoreState>()(
       partialize: (state) => ({
         ageBucket: state.ageBucket,
         sessionId: state.sessionId,
+        reportLabel: state.reportLabel,
+        tests: state.tests,
+        unparsedRows: state.unparsedRows,
+        scannedPages: state.scannedPages,
+        briefingSentences: state.briefingSentences,
+        qaHistory: state.qaHistory,
+        demoMode: state.demoMode,
       }),
     }
   )

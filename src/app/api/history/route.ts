@@ -1,7 +1,7 @@
 import { db } from "@/db";
 import { historyItems, reportSessions } from "@/db/schema";
 import { auth } from "@/lib/auth";
-import { desc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 
@@ -31,7 +31,7 @@ export async function GET() {
       .select()
       .from(historyItems)
       .where(eq(historyItems.userId, userId))
-      .orderBy(desc(historyItems.createdAt));
+      .orderBy(asc(historyItems.createdAt));
 
     const result = sessions.map((sess) => {
       const items = allHistory

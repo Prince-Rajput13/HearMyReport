@@ -240,13 +240,30 @@ export function PushToTalkButton() {
     setLatestResolutionTrace(data.resolutionTrace || []);
     setRecordingState("IDLE");
 
-    // Play response audio or speech
+    // Play response audio or speech with female voice
     if (data.clipId) {
       const audio = new Audio(`/api/tts/clip/${data.clipId}`);
       audio.play().catch(() => {});
     } else if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
       const utt = new SpeechSynthesisUtterance(data.spokenText);
+      utt.rate = 0.94;
+      utt.pitch = 1.02;
       utt.lang = "en-IN";
+
+      const voices = window.speechSynthesis.getVoices();
+      const preferredNames = ["Google UK English Female", "Samantha", "Veena", "Karen", "Moira", "Fiona"];
+      let selectedVoice = voices.find(v => preferredNames.some(name => v.name.toLowerCase().includes(name.toLowerCase())));
+      if (!selectedVoice) {
+        selectedVoice = voices.find(v => v.lang.startsWith("en") && (v.name.toLowerCase().includes("female") || v.name.toLowerCase().includes("woman")));
+      }
+      if (!selectedVoice) {
+        selectedVoice = voices.find(v => v.lang.startsWith("en"));
+      }
+      if (selectedVoice) {
+        utt.voice = selectedVoice;
+      }
+
       window.speechSynthesis.speak(utt);
     }
   };
@@ -254,7 +271,6 @@ export function PushToTalkButton() {
   const handleDisambiguationSelect = (optionName: string) => {
     setDisambiguationOptions(null);
     setTextInput(optionName);
-    // Send direct query for the selected disambiguation option
     if (!sessionId) return;
     setRecordingState("PROCESSING");
 
@@ -277,7 +293,7 @@ export function PushToTalkButton() {
     <div id="qa-section" className="w-full flex flex-col items-center">
       {/* Disambiguation Buttons */}
       {disambiguationOptions && disambiguationOptions.length > 0 && (
-        <div className="w-full max-w-xl mb-6 p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 shadow-md">
+        <div className="w-full max-w-xl mb-6 p-4 rounded-3xl bg-amber-50 border-2 border-amber-300 shadow-sm">
           <p className="text-sm font-bold text-amber-900 mb-3 flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-amber-600" />
             Did you mean one of these specific tests?
@@ -287,7 +303,7 @@ export function PushToTalkButton() {
               <button
                 key={opt}
                 onClick={() => handleDisambiguationSelect(opt)}
-                className="py-3 px-4 rounded-xl bg-white hover:bg-amber-100 text-amber-950 font-extrabold text-sm border border-amber-300 shadow-xs transition-all text-center focus-visible:ring-4 active:scale-95"
+                className="py-3 px-4 rounded-2xl bg-white hover:bg-amber-100 text-amber-950 font-extrabold text-sm border border-amber-300 shadow-2xs transition-all text-center focus-visible:ring-4 active:scale-95 cursor-pointer"
               >
                 Check {opt}
               </button>
@@ -297,10 +313,10 @@ export function PushToTalkButton() {
       )}
 
       {/* Main Push-To-Talk Button */}
-      <div className="relative flex flex-col items-center justify-center my-6">
+      <div className="relative flex flex-col items-center justify-center my-4">
         {/* Pulsing visual rings during active recording */}
         {recordingState === "RECORDING" && (
-          <div className="absolute w-36 h-36 rounded-full bg-red-500/20 animate-ping pointer-events-none" />
+          <div className="absolute w-36 h-36 rounded-full bg-[#DC2626]/20 animate-ping pointer-events-none" />
         )}
 
         <button
@@ -315,62 +331,62 @@ export function PushToTalkButton() {
             stopRecording();
           }}
           disabled={recordingState === "PROCESSING"}
-          className={`relative z-10 w-28 h-28 sm:w-32 sm:h-32 rounded-full flex flex-col items-center justify-center font-extrabold text-white shadow-2xl transition-all select-none active:scale-95 ${
+          className={`relative z-10 w-28 h-28 sm:w-34 sm:h-34 rounded-full flex flex-col items-center justify-center font-extrabold text-white shadow-xl transition-all select-none cursor-pointer active:scale-95 ${
             recordingState === "RECORDING"
-              ? "bg-red-600 ring-8 ring-red-300 scale-105"
+              ? "bg-[#DC2626] ring-8 ring-[#FECACA] scale-105"
               : recordingState === "PROCESSING"
               ? "bg-amber-600 opacity-90 animate-pulse"
-              : "bg-sky-600 hover:bg-sky-700 ring-4 ring-sky-200"
+              : "bg-[#DC2626] hover:bg-[#B91C1C] ring-6 ring-[#FEF2F2]"
           }`}
         >
           {recordingState === "RECORDING" ? (
             <>
               <MicOff className="w-10 h-10 mb-1" />
-              <span className="text-xs uppercase tracking-wider font-extrabold">Release to Ask</span>
+              <span className="text-[11px] uppercase tracking-wider font-extrabold">Release</span>
             </>
           ) : recordingState === "PROCESSING" ? (
             <>
               <Sparkles className="w-10 h-10 mb-1 animate-spin" />
-              <span className="text-xs uppercase tracking-wider font-extrabold">Analyzing...</span>
+              <span className="text-[11px] uppercase tracking-wider font-extrabold">Analyzing...</span>
             </>
           ) : (
             <>
               <Mic className="w-10 h-10 mb-1" />
-              <span className="text-xs uppercase tracking-wider font-extrabold">Hold to Talk</span>
+              <span className="text-[11px] uppercase tracking-wider font-extrabold">Hold to Talk</span>
             </>
           )}
         </button>
 
-        <p className="mt-3 text-sm font-semibold text-slate-600 text-center">
+        <p className="mt-4 text-sm font-semibold text-[#4B5563] text-center">
           {recordingState === "RECORDING"
             ? "Listening... Speak your question now (Auto-stops on 8s silence)"
             : recordingState === "PROCESSING"
-            ? "Verifying against report data..."
+            ? "Verifying clinical data and synthesizing response..."
             : "Press & hold the microphone to ask about any test"}
         </p>
       </div>
 
       {/* Transcript & Understanding Echo */}
       {echoUnderstanding && (
-        <div className="w-full max-w-xl p-3.5 mb-4 rounded-xl bg-sky-50 border border-sky-200 text-sky-900 text-sm flex items-center gap-2">
-          <CheckCircle2 className="w-5 h-5 text-sky-600 shrink-0" />
-          <span className="font-semibold">{echoUnderstanding}</span>
+        <div className="w-full max-w-xl p-4 mt-2 mb-3 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] text-sm flex items-center gap-2.5 shadow-2xs">
+          <CheckCircle2 className="w-5 h-5 text-[#DC2626] shrink-0" />
+          <span className="font-bold">{echoUnderstanding}</span>
         </div>
       )}
 
       {/* Error message banner */}
       {errorMessage && (
-        <div className="w-full max-w-xl p-3.5 mb-4 rounded-xl bg-red-50 border border-red-200 text-red-900 text-sm flex items-center gap-2">
-          <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+        <div className="w-full max-w-xl p-4 mt-2 mb-3 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-sm flex items-center gap-2.5">
+          <AlertCircle className="w-5 h-5 text-[#DC2626] shrink-0" />
           <span>{errorMessage}</span>
         </div>
       )}
 
       {/* Fallback Text Input (Revealed after 2 failed voice attempts or if GEMINI_API_KEY is unset) */}
       {showFallbackInput && (
-        <div className="w-full max-w-xl mt-4 p-4 rounded-2xl bg-slate-50 border-2 border-slate-200">
+        <div className="w-full max-w-xl mt-4 p-5 rounded-3xl bg-white border border-[#E5E7EB] shadow-xs">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[#4B5563]">
               {hasApiKey ? "Text Fallback Active (2 Voice Attempts Failed)" : "Text Mode Active (Zero-Key Demo)"}
             </span>
           </div>
@@ -381,12 +397,12 @@ export function PushToTalkButton() {
               value={textInput}
               onChange={(e) => setTextInput(e.target.value)}
               placeholder="e.g. What does my potassium level mean?"
-              className="flex-1 px-4 py-3 rounded-xl border border-slate-300 bg-white text-slate-900 text-base focus:ring-2 focus:ring-sky-500 focus:outline-none"
+              className="flex-1 px-4 py-3 rounded-2xl border border-[#E5E7EB] bg-[#FAFAFA] text-[#111827] text-base focus:ring-2 focus:ring-[#DC2626] focus:bg-white focus:outline-none"
             />
             <button
               type="submit"
               disabled={!textInput.trim() || recordingState === "PROCESSING"}
-              className="px-5 py-3 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-40 text-white font-bold flex items-center gap-1.5 transition-all active:scale-95"
+              className="px-5 py-3 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 text-white font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer shadow-xs"
             >
               <Send className="w-4 h-4" />
               <span>Ask</span>

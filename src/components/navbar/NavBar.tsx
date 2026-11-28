@@ -1,12 +1,25 @@
 "use client";
 
+import { signOut, useSession } from "@/lib/auth-client";
+import { useReportStore } from "@/store/useReportStore";
+import {
+  Clock,
+  FileText,
+  HeartPulse,
+  LogOut,
+  MessageSquare,
+  Settings,
+  User,
+} from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Activity, Clock, FileText, Settings, ShieldCheck, User } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 export function NavBar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const { data: session } = useSession();
+  const { demoMode, setDemoMode, resetAll } = useReportStore();
   const [healthStatus, setHealthStatus] = useState<{
     geminiConfigured: boolean;
     demoModeReady: boolean;
@@ -20,35 +33,50 @@ export function NavBar() {
   }, []);
 
   const navLinks = [
-    { href: "/report", label: "Report Explainer", icon: FileText },
+    { href: "/report", label: "Briefing", icon: FileText },
+    { href: "/qa", label: "Ask Q&A", icon: MessageSquare },
     { href: "/history", label: "History", icon: Clock },
     { href: "/settings", label: "Settings", icon: Settings },
   ];
 
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+    } catch (e) {}
+    setDemoMode(false);
+    resetAll();
+    router.push("/login");
+  };
+
+  const isUserLoggedIn = Boolean(session?.user);
+  const showSignOut = isUserLoggedIn || demoMode;
+
   return (
-    <header className="w-full bg-white border-b border-slate-200 sticky top-0 z-40 shadow-xs">
+    <header className="w-full bg-white border-b border-[#E5E7EB] sticky top-0 z-40 shadow-xs">
       {/* Keyless / Demo Mode Notice Banner if GEMINI_API_KEY missing */}
       {healthStatus && !healthStatus.geminiConfigured && (
-        <div className="w-full bg-amber-500 text-slate-950 px-4 py-1.5 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 text-center">
-          <span className="text-base leading-none">ℹ️</span>
-          <span>Gemini API key not set — running in text/demo mode with 100% deterministic rules &amp; trace drawer.</span>
+        <div className="w-full bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-1.5 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 text-center">
+          <span className="text-sm">ℹ️</span>
+          <span>
+            Gemini API key not configured — running in demo mode with deterministic clinical rules &amp; offline speech.
+          </span>
         </div>
       )}
 
       <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
         {/* Brand */}
-        <Link href="/" className="flex items-center gap-3 group">
-          <div className="w-10 h-10 rounded-xl bg-sky-600 flex items-center justify-center text-white font-extrabold shadow-sm group-hover:bg-sky-700 transition-colors">
-            <Activity className="w-6 h-6" />
+        <Link href="/report" className="flex items-center gap-2.5 group">
+          <div className="w-9 h-9 rounded-xl bg-[#DC2626] flex items-center justify-center text-white shadow-xs group-hover:bg-[#B91C1C] transition-colors">
+            <HeartPulse className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-extrabold text-xl text-slate-900 tracking-tight">ReportVoice</span>
-              <span className="hidden sm:inline-block text-[10px] uppercase font-bold tracking-wider bg-sky-100 text-sky-800 px-2 py-0.5 rounded-md">
+              <span className="font-extrabold text-xl text-[#111827] tracking-tight">ReportVoice</span>
+              <span className="hidden sm:inline-block text-[10px] uppercase font-bold tracking-wider bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] px-2 py-0.5 rounded-md">
                 India Voice
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 hidden md:block">Voice-First Lab Report Explainer</p>
+            <p className="text-[11px] text-[#4B5563] hidden md:block">Voice-First Lab Report Explainer</p>
           </div>
         </Link>
 
@@ -56,15 +84,15 @@ export function NavBar() {
         <nav className="flex items-center gap-1 sm:gap-2">
           {navLinks.map((link) => {
             const Icon = link.icon;
-            const isActive = pathname.startsWith(link.href);
+            const isActive = pathname === link.href || (link.href !== "/report" && pathname.startsWith(link.href));
             return (
               <Link
                 key={link.href}
                 href={link.href}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold transition-colors ${
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold transition-all ${
                   isActive
-                    ? "bg-sky-50 text-sky-700 font-extrabold"
-                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
+                    ? "bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]"
+                    : "text-[#4B5563] hover:text-[#111827] hover:bg-[#F3F4F6]"
                 }`}
               >
                 <Icon className="w-4 h-4" />
@@ -73,13 +101,26 @@ export function NavBar() {
             );
           })}
 
-          <Link
-            href="/login"
-            className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold text-slate-600 hover:text-slate-900 hover:bg-slate-100 ml-1"
-          >
-            <User className="w-4 h-4" />
-            <span className="hidden sm:inline">Account</span>
-          </Link>
+          {showSignOut ? (
+            <button
+              onClick={handleSignOut}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold text-[#4B5563] hover:text-[#DC2626] hover:bg-[#FEF2F2] ml-1 transition-colors cursor-pointer"
+              title={demoMode && !isUserLoggedIn ? "Exit Demo Mode" : "Sign Out"}
+            >
+              <LogOut className="w-4 h-4" />
+              <span className="hidden sm:inline">
+                {demoMode && !isUserLoggedIn ? "Exit Demo" : "Sign Out"}
+              </span>
+            </button>
+          ) : (
+            <Link
+              href="/login"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold text-[#4B5563] hover:text-[#DC2626] hover:bg-[#FEF2F2] ml-1 transition-colors"
+            >
+              <User className="w-4 h-4" />
+              <span className="hidden sm:inline">Sign In</span>
+            </Link>
+          )}
         </nav>
       </div>
     </header>

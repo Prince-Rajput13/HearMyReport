@@ -20,7 +20,6 @@ export class GeminiTTSProvider implements TTSProvider {
     }
 
     try {
-      // Gemini Flash preview audio synthesis
       const response = await client.models.generateContent({
         model: "gemini-2.5-flash-preview-tts",
         contents: [
@@ -28,14 +27,20 @@ export class GeminiTTSProvider implements TTSProvider {
             role: "user",
             parts: [
               {
-                text: `Speak the following medical briefing text clearly, calmly, and with a neutral, supportive Indian English cadence: "${text}"`,
+                text: `You are a calm, reassuring, and articulate female doctor speaking to an adult patient in India. Speak at a comfortable, unhurried pace with warmth and clarity. Never sound robotic or monotone. Now read the following medical briefing text exactly as written: "${text}"`,
               },
             ],
           },
         ],
         config: {
-          // Request audio modality
           responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: {
+                voiceName: "Aoede",
+              },
+            },
+          },
         },
       });
 

@@ -34,7 +34,6 @@ export function AudioPlayer() {
         .play()
         .then(() => setPlaybackState("PLAYING"))
         .catch(() => {
-          // Fallback to Web Speech API if browser audio blocked
           fallbackSpeech(activeSentence.text);
         });
 
@@ -47,24 +46,54 @@ export function AudioPlayer() {
     }
   }, [activeSentence]);
 
-  // Fallback synthesis for demo / keyless mode
+  // Fallback synthesis with warm female voice for demo / keyless mode
   const fallbackSpeech = useCallback(
     (text: string) => {
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
         const utterance = new SpeechSynthesisUtterance(text);
-        utterance.rate = 0.95;
+        utterance.rate = 0.94;
+        utterance.pitch = 1.02;
         utterance.lang = "en-IN";
+
+        // Select warm female English voice
+        const voices = window.speechSynthesis.getVoices();
+        const preferredVoices = [
+          "Google UK English Female",
+          "Samantha",
+          "Veena",
+          "Karen",
+          "Moira",
+          "Fiona",
+          "Tessa",
+        ];
+        let femaleVoice = voices.find((v) =>
+          preferredVoices.some((p) => v.name.toLowerCase().includes(p.toLowerCase()))
+        );
+        if (!femaleVoice) {
+          femaleVoice = voices.find(
+            (v) =>
+              v.lang.startsWith("en") &&
+              (v.name.toLowerCase().includes("female") || v.name.toLowerCase().includes("woman"))
+          );
+        }
+        if (!femaleVoice) {
+          femaleVoice = voices.find((v) => v.lang.startsWith("en"));
+        }
+        if (femaleVoice) {
+          utterance.voice = femaleVoice;
+        }
+
         utterance.onstart = () => setPlaybackState("PLAYING");
         utterance.onend = () => handleNext();
         utterance.onerror = () => handleNext();
         window.speechSynthesis.speak(utterance);
       } else {
-        // Fallback visual timer if speech unavailable
+        // Visual timer fallback if speech synthesis not available
         setPlaybackState("PLAYING");
         const timer = setTimeout(() => {
           handleNext();
-        }, 3000);
+        }, 3200);
         return () => clearTimeout(timer);
       }
     },
@@ -107,19 +136,7 @@ export function AudioPlayer() {
     }
   }, [currentSentenceIndex, briefingSentences, setSentenceIndex, setPlaybackState]);
 
-  const handleSkipToQa = useCallback(() => {
-    if (audioRef.current) audioRef.current.pause();
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-    }
-    setPlaybackState("ENDED");
-    setSentenceIndex(briefingSentences.length - 1);
-    // Smooth scroll to Q&A section
-    const qaEl = document.getElementById("qa-section");
-    if (qaEl) qaEl.scrollIntoView({ behavior: "smooth" });
-  }, [briefingSentences, setPlaybackState, setSentenceIndex]);
-
-  // Keyboard shortcuts: P (Pause/Resume), R (Repeat), N (Next), S (Skip to QA)
+  // Keyboard shortcuts: P or Space (Pause/Resume), R (Repeat), N (Next)
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
@@ -135,15 +152,12 @@ export function AudioPlayer() {
       } else if (key === "n") {
         e.preventDefault();
         handleNext();
-      } else if (key === "s") {
-        e.preventDefault();
-        handleSkipToQa();
       }
     }
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handlePauseResume, handleRepeat, handleNext, handleSkipToQa]);
+  }, [handlePauseResume, handleRepeat, handleNext]);
 
   // When current sentence changes during active playback, play next
   useEffect(() => {
@@ -154,85 +168,92 @@ export function AudioPlayer() {
 
   if (briefingSentences.length === 0) return null;
 
+  const total = briefingSentences.length;
+  const current = currentSentenceIndex + 1;
+  const percentProgress = Math.min(100, Math.round((current / total) * 100));
+
   return (
-    <div className="w-full bg-slate-900 text-white rounded-2xl p-4 sm:p-6 shadow-xl border border-slate-800">
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
-        {/* Status indicator */}
-        <div className="flex items-center gap-3">
+    <div className="w-full bg-white text-[#111827] rounded-3xl p-5 sm:p-7 shadow-lg border border-[#E5E7EB]">
+      {/* Subtle Progress Bar */}
+      <div className="w-full h-1.5 bg-[#F3F4F6] rounded-full overflow-hidden mb-5">
+        <div
+          className="h-full bg-[#DC2626] transition-all duration-300 rounded-full"
+          style={{ width: `${percentProgress}%` }}
+        />
+      </div>
+
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-5">
+        {/* Status indicator & current sentence counter */}
+        <div className="flex items-center gap-3.5 w-full sm:w-auto">
           <div
-            className={`w-12 h-12 rounded-xl flex items-center justify-center font-bold text-white transition-all ${
+            className={`w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-white transition-all shadow-sm ${
               playbackState === "PLAYING"
-                ? "bg-emerald-500 shadow-lg shadow-emerald-500/30 scale-105"
-                : "bg-slate-700"
+                ? "bg-[#DC2626] ring-4 ring-[#FECACA] scale-105"
+                : "bg-[#111827]"
             }`}
           >
             <Volume2 className="w-6 h-6" />
           </div>
-          <div>
+
+          <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-xs uppercase tracking-wider font-extrabold text-sky-400">
-                Spoken Audio Briefing
+              <span className="text-xs uppercase tracking-wider font-extrabold text-[#DC2626]">
+                Spoken Briefing
               </span>
-              <span className="text-xs text-slate-400">
-                Sentence {currentSentenceIndex + 1} of {briefingSentences.length}
+              <span className="text-xs font-bold text-[#4B5563] bg-[#F3F4F6] px-2 py-0.5 rounded-full">
+                Sentence {current} of {total}
               </span>
             </div>
-            <p className="text-sm font-semibold text-slate-200 truncate max-w-xs md:max-w-md">
+            <p className="text-sm font-semibold text-[#111827] truncate max-w-sm md:max-w-md mt-0.5">
               {activeSentence ? activeSentence.text : "Briefing complete"}
             </p>
           </div>
         </div>
 
-        {/* Big accessible controls with shortcut badges */}
+        {/* Elevated Medical Controls */}
         <div className="flex items-center gap-2 sm:gap-3 w-full sm:w-auto justify-center">
+          {/* Outlined Repeat Button */}
           <button
             onClick={handleRepeat}
             title="Repeat current sentence (Shortcut: R)"
-            className="flex flex-col items-center justify-center min-w-16 h-14 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-all border border-slate-700 active:scale-95"
+            className="flex flex-col items-center justify-center min-w-16 h-13 px-3 rounded-2xl bg-white hover:bg-[#F9FAFB] text-[#4B5563] hover:text-[#111827] text-xs font-bold transition-all border border-[#E5E7EB] hover:border-[#D1D5DB] active:scale-95 cursor-pointer shadow-xs"
           >
-            <RotateCcw className="w-5 h-5 mb-0.5" />
+            <RotateCcw className="w-4 h-4 mb-0.5" />
             <span>Repeat (R)</span>
           </button>
 
+          {/* Red Circular Play / Pause Button */}
           <button
             onClick={handlePauseResume}
-            title="Pause / Resume briefing (Shortcut: P or Space)"
-            className={`flex flex-col items-center justify-center min-w-24 h-14 rounded-xl text-white text-xs font-extrabold transition-all active:scale-95 shadow-md ${
+            title="Play / Pause briefing (Shortcut: Space or P)"
+            className={`flex items-center justify-center gap-2 px-6 h-13 rounded-2xl text-white text-sm font-extrabold transition-all active:scale-95 shadow-md cursor-pointer ${
               playbackState === "PLAYING"
-                ? "bg-amber-600 hover:bg-amber-700"
-                : "bg-sky-600 hover:bg-sky-700"
+                ? "bg-[#B91C1C] hover:bg-[#991B1B]"
+                : "bg-[#DC2626] hover:bg-[#B91C1C]"
             }`}
           >
             {playbackState === "PLAYING" ? (
               <>
-                <Pause className="w-5 h-5 mb-0.5" />
-                <span>Pause (P)</span>
+                <Pause className="w-5 h-5 fill-current" />
+                <span>Pause</span>
               </>
             ) : (
               <>
-                <Play className="w-5 h-5 mb-0.5" />
-                <span>Play (P)</span>
+                <Play className="w-5 h-5 fill-current ml-0.5" />
+                <span>Play</span>
               </>
             )}
           </button>
 
+          {/* Outlined Next Button */}
           <button
             onClick={handleNext}
             disabled={currentSentenceIndex >= briefingSentences.length - 1}
             title="Next sentence (Shortcut: N)"
-            className="flex flex-col items-center justify-center min-w-16 h-14 rounded-xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none text-white text-xs font-bold transition-all border border-slate-700 active:scale-95"
+            className="flex flex-col items-center justify-center min-w-16 h-13 px-3 rounded-2xl bg-white hover:bg-[#F9FAFB] disabled:opacity-40 disabled:pointer-events-none text-[#4B5563] hover:text-[#111827] text-xs font-bold transition-all border border-[#E5E7EB] hover:border-[#D1D5DB] active:scale-95 cursor-pointer shadow-xs"
           >
-            <FastForward className="w-5 h-5 mb-0.5" />
+            <FastForward className="w-4 h-4 mb-0.5" />
             <span>Next (N)</span>
-          </button>
-
-          <button
-            onClick={handleSkipToQa}
-            title="Skip directly to Voice Q&A (Shortcut: S)"
-            className="flex flex-col items-center justify-center min-w-20 h-14 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/50 text-indigo-200 text-xs font-bold transition-all border border-indigo-500/30 active:scale-95"
-          >
-            <span>Skip to Q&A</span>
-            <span className="text-[10px] text-indigo-300 font-mono">(S)</span>
           </button>
         </div>
       </div>
