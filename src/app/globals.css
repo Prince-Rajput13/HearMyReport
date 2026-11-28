@@ -1,54 +1,43 @@
 @import "tailwindcss";
 
-:root {
-  --background: #FAFAFA;
-  --foreground: #111827;
-  --muted: #F3F4F6;
-  --muted-foreground: #4B5563;
-  --primary: #DC2626;
-  --primary-foreground: #FFFFFF;
-  --primary-hover: #B91C1C;
-  --primary-soft: #FEF2F2;
-  --primary-border: #FECACA;
-  --destructive: #DC2626;
-  --destructive-foreground: #FFFFFF;
-  --warning: #D97706;
-  --warning-foreground: #FFFFFF;
-  --success: #059669;
-  --success-foreground: #FFFFFF;
-  --success-soft: #ECFDF5;
-  --border: #E5E7EB;
-  --card: #FFFFFF;
+@theme {
+  --color-cream: #FAF4EC;
+  --color-paper: #FFFBF5;
+  --color-ink: #2B1E26;
+  --color-ink-muted: #6B5A62;
+  --color-line: #E8DCCD;
+  --color-rose: #B8304E;
+  --color-rose-tint: #F8E3E7;
+  --color-garnet: #7F1631;
+  --color-teal: #1F6F6A;
+  --color-teal-tint: #E1EFED;
+
+  --radius-control: 6px;
+  --radius-panel: 14px;
+
+  --font-sans: var(--font-atkinson), "Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-literata), "Literata", Georgia, serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
-  --color-warning: var(--warning);
-  --color-warning-foreground: var(--warning-foreground);
-  --color-success: var(--success);
-  --color-success-foreground: var(--success-foreground);
-  --color-border: var(--border);
-  --color-card: var(--card);
+:root {
+  --background: #FAF4EC;
+  --foreground: #2B1E26;
 }
 
 body {
-  background-color: var(--background);
-  color: var(--foreground);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  background-color: var(--color-cream);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 18px;
   line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Accessible focus rings in clinical red */
+/* Accessible 2px teal focus rings */
 *:focus-visible {
-  outline: 3px solid #DC2626;
-  outline-offset: 3px;
+  outline: 2px solid var(--color-teal);
+  outline-offset: 2px;
 }
 
 /* Smooth scrolling */
@@ -56,17 +45,30 @@ html {
   scroll-behavior: smooth;
 }
 
-/* Audio wave animation */
-@keyframes audioWave {
-  0%, 100% {
-    transform: scaleY(0.35);
-  }
-  50% {
-    transform: scaleY(1);
+/* Reduced motion preference */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
-.audio-wave-bar {
-  animation: audioWave 0.8s ease-in-out infinite;
-  transform-origin: bottom;
+/* Clean audio mic wave animation */
+@keyframes pulseWave {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+}
+
+.animate-pulse-wave {
+  animation: pulseWave 1.4s ease-in-out infinite;
 }

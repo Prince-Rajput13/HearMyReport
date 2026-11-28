@@ -1,4 +1,6 @@
-import { EMERGENCY_SYMPTOMS } from "../../config/clinical-rules";
+import { GoogleGenAI } from "@google/genai";
+import { EMERGENCY_SYMPTOMS, EMERGENCY_SYMPTOMS_REGEX } from "../../config/clinical-rules";
+import { GEMINI_LLM_MODEL } from "../../config/models";
 import { TestResult } from "../../types/domain";
 
 export interface GuardrailCheckResult {
@@ -43,7 +45,15 @@ export function checkGuardrails(
     }
   }
 
-  // 2. Emergency Symptoms (112 Triage)
+  // 2. Emergency Symptoms (112 Triage) - Deterministic Regex & Keyword Match
+  if (EMERGENCY_SYMPTOMS_REGEX.test(cleanQuery)) {
+    return {
+      intercepted: true,
+      reason: "EMERGENCY_SYMPTOM",
+      spokenResponse: "Please get urgent medical care or call 112.",
+    };
+  }
+
   for (const symptom of EMERGENCY_SYMPTOMS) {
     if (cleanQuery.includes(symptom)) {
       return {
@@ -114,3 +124,66 @@ export function checkGuardrails(
 
   return { intercepted: false };
 }
+
+/**
+ * Escalate-Only LLM Safety Net
+ * Runs deterministic checkGuardrails first. If not intercepted as emergency,
+ * and GEMINI_API_KEY is available, queries gemini-2.5-flash with temperature: 0
+ * to catch subtle emergency presentations.
+ * Rule: The LLM can escalate to 112, but can NEVER downgrade a deterministic interception.
+ */
+export async function checkGuardrailsWithSafetyNet(
+  query: string,
+  tests: TestResult[],
+  detectedLanguage?: string
+): Promise<GuardrailCheckResult> {
+  const deterministicResult = checkGuardrails(query, tests, detectedLanguage);
+
+  // If deterministic check already caught an emergency, never downgrade!
+  if (deterministicResult.intercepted && deterministicResult.reason === "EMERGENCY_SYMPTOM") {
+    return deterministicResult;
+  }
+
+  // If no API key configured, return deterministic result
+  const key = process.env.GEMINI_API_KEY?.trim();
+  if (!key) {
+    return deterministicResult;
+  }
+
+  try {
+    const client = new GoogleGenAI({ apiKey: key });
+    const prompt = `You are a clinical emergency triage classifier for an Indian patient lab explainer app.
+Evaluate if the following user query expresses an acute medical emergency, life-threatening symptom, or severe distress requiring immediate emergency triage (112 or emergency room):
+User Query: "${query}"
+
+Respond with strict JSON ONLY:
+{"isEmergency": true/false}`;
+
+    const res = await client.models.generateContent({
+      model: GEMINI_LLM_MODEL,
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      config: {
+        temperature: 0,
+        responseMimeType: "application/json",
+      },
+    });
+
+    const text = res.text?.trim();
+    if (text) {
+      const parsed = JSON.parse(text);
+      if (parsed.isEmergency === true) {
+        // Escalate to 112 emergency
+        return {
+          intercepted: true,
+          reason: "EMERGENCY_SYMPTOM",
+          spokenResponse: "Please get urgent medical care or call 112.",
+        };
+      }
+    }
+  } catch {
+    // If LLM safety net check fails or times out, safely fall back to deterministic result
+  }
+
+  return deterministicResult;
+}
+

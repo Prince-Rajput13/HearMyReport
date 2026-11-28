@@ -10,8 +10,9 @@ export function buildHeaderSentence(reportLabel?: string): string {
 }
 
 export function buildHeadlineCountsSentence(totalTests: number, abnormalCount: number, criticalCount: number): string {
+  const normalCount = Math.max(0, totalTests - abnormalCount);
   if (abnormalCount === 0) {
-    return `There are ${totalTests} tests reported. All results are within the report's normal range.`;
+    return `Of the ${totalTests} tests I could read, all ${totalTests} are within the report's normal range.`;
   }
 
   const criticalPart =
@@ -19,7 +20,7 @@ export function buildHeadlineCountsSentence(totalTests: number, abnormalCount: n
       ? `, including ${criticalCount} critical alert`
       : "";
 
-  return `There are ${totalTests} tests reported. ${abnormalCount} results are outside the report's normal range${criticalPart}.`;
+  return `Of the ${totalTests} tests I could read, ${normalCount} are within the report's normal range and ${abnormalCount} are outside the range${criticalPart}.`;
 }
 
 export function buildSkippedRowsSentence(unparsedRows: UnparsedRow[]): string | null {
@@ -97,17 +98,7 @@ export function assembleBriefingSentences(
     verified: true,
   });
 
-  // 3. Headline counts
-  const abnormalTests = tests.filter((t) => t.status === "HIGH" || t.status === "LOW");
-  const criticalTests = tests.filter((t) => t.deviationLevel === "CRITICAL");
-  sentences.push({
-    id: `briefing-${idx++}`,
-    kind: "COUNTS",
-    text: buildHeadlineCountsSentence(tests.length, abnormalTests.length, criticalTests.length),
-    verified: true,
-  });
-
-  // 4. Skipped rows notice (if any)
+  // 3. Honest Unreadable Content First: Skipped rows notice before counts and results
   const skippedText = buildSkippedRowsSentence(unparsedRows);
   if (skippedText) {
     sentences.push({
@@ -117,6 +108,16 @@ export function assembleBriefingSentences(
       verified: true,
     });
   }
+
+  // 4. Headline counts ("Of the [N] tests I could read...")
+  const abnormalTests = tests.filter((t) => t.status === "HIGH" || t.status === "LOW");
+  const criticalTests = tests.filter((t) => t.deviationLevel === "CRITICAL");
+  sentences.push({
+    id: `briefing-${idx++}`,
+    kind: "COUNTS",
+    text: buildHeadlineCountsSentence(tests.length, abnormalTests.length, criticalTests.length),
+    verified: true,
+  });
 
   // 5. Critical Alerts
   for (const crit of criticalTests) {

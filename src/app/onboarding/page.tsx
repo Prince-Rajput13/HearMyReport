@@ -1,19 +1,20 @@
 "use client";
 
+import React, { useEffect, useState } from "react";
+import { ArrowRight, Check } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { NavBar } from "@/components/navbar/NavBar";
+import { AssociateForm } from "@/components/associate/AssociateForm";
 import { useSession } from "@/lib/auth-client";
 import { useReportStore } from "@/store/useReportStore";
 import { AgeBucket } from "@/types/domain";
-import { ArrowRight, CheckCircle, HeartHandshake, Shield, UserCheck } from "lucide-react";
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
 
-const AGE_BUCKETS: Array<{ value: AgeBucket; label: string; desc: string }> = [
-  { value: "18-30", label: "18 – 30 Years", desc: "Young adult baseline ranges" },
-  { value: "31-45", label: "31 – 45 Years", desc: "Early to mid adult ranges" },
-  { value: "46-60", label: "46 – 60 Years", desc: "Mid adult & metabolic ranges" },
-  { value: "61-75", label: "61 – 75 Years", desc: "Senior physiological ranges" },
-  { value: "76+", label: "76+ Years", desc: "Elderly customized ranges" },
+const AGE_OPTIONS: Array<{ value: AgeBucket; label: string }> = [
+  { value: "18-30", label: "18–30" },
+  { value: "31-45", label: "31–45" },
+  { value: "46-60", label: "46–60" },
+  { value: "61-75", label: "61–75" },
+  { value: "76+", label: "76+" },
 ];
 
 export default function OnboardingPage() {
@@ -21,7 +22,10 @@ export default function OnboardingPage() {
   const { data: session, isPending: authPending } = useSession();
   const { ageBucket, setAgeBucket, sessionId, demoMode } = useReportStore();
 
+  const [step, setStep] = useState<1 | 2>(1);
   const [selectedAge, setSelectedAge] = useState<AgeBucket>(ageBucket || "31-45");
+
+  // Step 2 Associate state (Toggle OFF by default)
   const [optInAssociate, setOptInAssociate] = useState(false);
   const [assocName, setAssocName] = useState("");
   const [assocEmail, setAssocEmail] = useState("");
@@ -38,11 +42,16 @@ export default function OnboardingPage() {
     }
   }, [session, authPending, demoMode, router]);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleStep1Continue = (e: React.FormEvent) => {
     e.preventDefault();
+    setAgeBucket(selectedAge);
+    setStep(2);
+  };
+
+  const handleFinalSubmit = async (skipAssociate = false) => {
     setErrorMsg(null);
 
-    if (optInAssociate) {
+    if (!skipAssociate && optInAssociate) {
       if (!assocName.trim()) {
         setErrorMsg("Please enter your associate's name.");
         return;
@@ -52,7 +61,7 @@ export default function OnboardingPage() {
         return;
       }
       if (!consentConfirmed) {
-        setErrorMsg("Please check the permission box to authorize urgent notifications.");
+        setErrorMsg("Authorization permission is required to save notification details.");
         return;
       }
     }
@@ -67,7 +76,7 @@ export default function OnboardingPage() {
         body: JSON.stringify({
           ageBucket: selectedAge,
           sessionId: sessionId || undefined,
-          associate: optInAssociate
+          associate: !skipAssociate && optInAssociate
             ? {
                 optedIn: true,
                 name: assocName.trim(),
@@ -81,185 +90,126 @@ export default function OnboardingPage() {
       });
 
       router.push("/report");
-    } catch (err) {
-      // Proceed even if server offline
+    } catch {
       router.push("/report");
     }
   };
 
   if (authPending) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#FAFAFA]">
-        <div className="animate-pulse text-[#4B5563] font-semibold">Loading...</div>
+      <div className="min-h-screen flex items-center justify-center bg-cream">
+        <div className="text-ink-muted font-medium">Loading HearMyReport...</div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#111827]">
+    <div className="min-h-screen flex flex-col bg-cream text-ink">
       <NavBar />
 
-      <main className="flex-1 max-w-2xl mx-auto w-full px-4 py-8 sm:py-12">
-        <div className="bg-white rounded-3xl p-6 sm:p-10 border border-[#E5E7EB] shadow-xl">
-          <div className="text-center mb-8">
-            <div className="w-12 h-12 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] mx-auto flex items-center justify-center mb-3 shadow-2xs">
-              <UserCheck className="w-6 h-6" />
+      <main className="flex-1 max-w-xl mx-auto w-full px-4 sm:px-6 py-12 flex flex-col justify-center">
+        {step === 1 ? (
+          /* Step 1: Which age group are you in? */
+          <div className="bg-paper rounded-panel border border-line p-7 sm:p-9 space-y-6">
+            <div className="space-y-1.5">
+              <span className="text-xs font-semibold text-ink-muted">Step 1 of 2</span>
+              <h1 className="font-serif font-bold text-2xl sm:text-3xl text-ink">
+                Which age group are you in?
+              </h1>
+              <p className="text-sm text-ink-muted leading-relaxed pt-1">
+                Some reports list different ranges for different ages. This helps me pick the right one. I never store your exact age.
+              </p>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-[#111827] tracking-tight">
-              Personalize Your Lab Interpretation
-            </h1>
-            <p className="text-sm text-[#4B5563] mt-2">
-              Select your age group to ground clinical reference intervals accurately. Exact birth dates are never stored.
-            </p>
+
+            {/* One row of five options with no descriptive captions */}
+            <div className="grid grid-cols-5 gap-2 sm:gap-3 pt-2">
+              {AGE_OPTIONS.map((opt) => {
+                const isSelected = selectedAge === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setSelectedAge(opt.value)}
+                    className={`py-3.5 px-2 rounded-control text-center font-bold text-base transition-colors border cursor-pointer focus-visible:outline-teal ${
+                      isSelected
+                        ? "bg-teal-tint text-teal border-teal font-extrabold"
+                        : "bg-cream text-ink border-line hover:border-line/80"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="pt-4 border-t border-line flex justify-end">
+              <button
+                type="button"
+                onClick={handleStep1Continue}
+                className="py-3 px-6 rounded-control bg-teal hover:opacity-90 text-cream font-semibold text-base transition-opacity flex items-center gap-2 cursor-pointer focus-visible:outline-teal"
+              >
+                <span>Continue</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-
-          {errorMsg && (
-            <div className="p-3.5 mb-6 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] text-sm font-semibold">
-              {errorMsg}
+        ) : (
+          /* Step 2: Add someone to notify (optional) */
+          <div className="space-y-6">
+            <div className="space-y-1">
+              <span className="text-xs font-semibold text-ink-muted">Step 2 of 2</span>
+              <h1 className="font-serif font-bold text-2xl sm:text-3xl text-ink">
+                Add someone to notify
+              </h1>
+              <p className="text-sm text-ink-muted">
+                If a lab test is marked critical, we can notify a caregiver or family member.
+              </p>
             </div>
-          )}
 
-          <form onSubmit={handleSubmit} className="space-y-8">
-            {/* Step 1: Age Bucket Selection */}
-            <div>
-              <label className="block text-xs font-black uppercase tracking-wider text-[#374151] mb-3">
-                Select Your Age Group
-              </label>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {AGE_BUCKETS.map((bucket) => {
-                  const isSelected = selectedAge === bucket.value;
-                  return (
-                    <div
-                      key={bucket.value}
-                      onClick={() => setSelectedAge(bucket.value)}
-                      className={`p-4 rounded-2xl border-2 transition-all cursor-pointer flex items-center justify-between ${
-                        isSelected
-                          ? "border-[#DC2626] bg-[#FEF2F2] shadow-xs"
-                          : "border-[#E5E7EB] hover:border-[#D1D5DB] bg-white"
-                      }`}
-                    >
-                      <div>
-                        <p className="font-extrabold text-base text-[#111827]">{bucket.label}</p>
-                        <p className="text-xs text-[#6B7280] mt-0.5">{bucket.desc}</p>
-                      </div>
-                      {isSelected && <CheckCircle className="w-5 h-5 text-[#DC2626] shrink-0" />}
-                    </div>
-                  );
-                })}
+            {errorMsg && (
+              <div className="p-3.5 rounded-control bg-rose-tint border border-rose text-rose text-xs font-semibold">
+                {errorMsg}
               </div>
+            )}
+
+            {/* Shared Associate Form */}
+            <AssociateForm
+              optIn={optInAssociate}
+              setOptIn={setOptInAssociate}
+              name={assocName}
+              setName={setAssocName}
+              email={assocEmail}
+              setEmail={setAssocEmail}
+              phone={assocPhone}
+              setPhone={setAssocPhone}
+              shareValues={shareValues}
+              setShareValues={setShareValues}
+              consent={consentConfirmed}
+              setConsent={setConsentConfirmed}
+            />
+
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                onClick={() => handleFinalSubmit(true)}
+                disabled={loading}
+                className="text-sm font-semibold text-ink-muted hover:text-ink underline cursor-pointer"
+              >
+                Skip for now
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleFinalSubmit(false)}
+                disabled={loading}
+                className="py-3 px-6 rounded-control bg-teal hover:opacity-90 disabled:opacity-50 text-cream font-semibold text-base transition-opacity flex items-center gap-2 cursor-pointer focus-visible:outline-teal"
+              >
+                <span>{loading ? "Saving..." : "Save and view my report"}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
             </div>
-
-            {/* Step 2: Optional Close Associate Opt-in */}
-            <div className="pt-6 border-t border-[#E5E7EB]">
-              <div className="flex items-start justify-between gap-4 mb-4">
-                <div>
-                  <h3 className="font-extrabold text-base text-[#111827] flex items-center gap-2">
-                    <HeartHandshake className="w-5 h-5 text-[#DC2626]" />
-                    <span>Close Associate Alert (Optional)</span>
-                  </h3>
-                  <p className="text-xs text-[#4B5563] mt-1">
-                    Designate a trusted family member or caregiver to be notified immediately if a lab result is flagged as critical.
-                  </p>
-                </div>
-
-                <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-1">
-                  <input
-                    type="checkbox"
-                    checked={optInAssociate}
-                    onChange={(e) => setOptInAssociate(e.target.checked)}
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-[#D1D5DB] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[#D1D5DB] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#DC2626]"></div>
-                </label>
-              </div>
-
-              {optInAssociate && (
-                <div className="p-5 rounded-2xl bg-[#FAFAFA] border border-[#E5E7EB] space-y-4 animate-in fade-in duration-200">
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-[#374151] mb-1">
-                      Associate Name *
-                    </label>
-                    <input
-                      type="text"
-                      value={assocName}
-                      onChange={(e) => setAssocName(e.target.value)}
-                      placeholder="e.g. Priya Sharma"
-                      className="w-full px-4 py-2.5 rounded-xl border border-[#E5E7EB] bg-white text-[#111827] text-sm focus:ring-2 focus:ring-[#DC2626] focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-[#374151] mb-1">
-                        Email Address
-                      </label>
-                      <input
-                        type="email"
-                        value={assocEmail}
-                        onChange={(e) => setAssocEmail(e.target.value)}
-                        placeholder="associate@example.com"
-                        className="w-full px-4 py-2.5 rounded-xl border border-[#E5E7EB] bg-white text-[#111827] text-sm focus:ring-2 focus:ring-[#DC2626] focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold uppercase tracking-wider text-[#374151] mb-1">
-                        Indian Mobile Phone (WhatsApp / SMS)
-                      </label>
-                      <input
-                        type="tel"
-                        value={assocPhone}
-                        onChange={(e) => setAssocPhone(e.target.value)}
-                        placeholder="9876543210"
-                        className="w-full px-4 py-2.5 rounded-xl border border-[#E5E7EB] bg-white text-[#111827] text-sm focus:ring-2 focus:ring-[#DC2626] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Privacy Toggle: Share numeric values */}
-                  <div className="pt-2 flex items-center justify-between">
-                    <div>
-                      <p className="text-xs font-bold text-[#111827]">Share numeric lab values in alerts</p>
-                      <p className="text-[11px] text-[#6B7280]">
-                        When off, alerts only indicate that a test is critical without revealing numbers.
-                      </p>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={shareValues}
-                      onChange={(e) => setShareValues(e.target.checked)}
-                      className="w-5 h-5 rounded text-[#DC2626] focus:ring-[#DC2626]"
-                    />
-                  </div>
-
-                  {/* Mandatory Explicit Consent Checkbox */}
-                  <div className="pt-2 flex items-start gap-2.5">
-                    <input
-                      type="checkbox"
-                      id="consent"
-                      checked={consentConfirmed}
-                      onChange={(e) => setConsentConfirmed(e.target.checked)}
-                      className="w-5 h-5 mt-0.5 rounded text-[#DC2626] focus:ring-[#DC2626] shrink-0"
-                    />
-                    <label htmlFor="consent" className="text-xs text-[#374151] font-semibold cursor-pointer">
-                      I explicitly authorize ReportVoice to send urgent notification alerts to this contact if any of my lab tests are marked critical.
-                    </label>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-4 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white font-extrabold text-lg shadow-md transition-all flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
-            >
-              <span>Continue to Report Explainer</span>
-              <ArrowRight className="w-5 h-5" />
-            </button>
-          </form>
-        </div>
+          </div>
+        )}
       </main>
     </div>
   );

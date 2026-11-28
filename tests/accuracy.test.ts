@@ -171,7 +171,7 @@ const QA_TEST_CASES: TestCase[] = [
 
 async function runAccuracyTest() {
   console.log("=================================================");
-  console.log("       REPORTVOICE CLINICAL ACCURACY TEST        ");
+  console.log("       HEARMYREPORT CLINICAL ACCURACY TEST        ");
   console.log("=================================================\n");
 
   const pdfPath = path.join(process.cwd(), "data", "sample-report.pdf");

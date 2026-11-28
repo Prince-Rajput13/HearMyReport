@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "db:push": "drizzle-kit push --force",
-    "test": "tsx tests/accuracy.test.ts && tsx tests/adversarial.test.ts && tsx scripts/run-accuracy-scorecard.ts"
+    "test": "tsx tests/accuracy.test.ts && tsx tests/adversarial.test.ts && tsx tests/verifier-mutation.test.ts && tsx scripts/run-accuracy-scorecard.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

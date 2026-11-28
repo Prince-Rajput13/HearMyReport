@@ -1,8 +1,13 @@
 import { db } from "@/db";
 import { associates } from "@/db/schema";
+import { decryptField } from "@/lib/crypto";
 import { eq } from "drizzle-orm";
 import { TestResult } from "../../types/domain";
 import { emailProvider } from "../providers";
+
+// Rate limiting: User ID -> array of timestamps of emails sent within the last hour
+const userEmailRateLimits = new Map<string, number[]>();
+const MAX_EMAILS_PER_USER_PER_HOUR = 3;
 
 export interface AlertNotificationResult {
   hasAssociate: boolean;
@@ -55,7 +60,13 @@ export async function notifyCloseAssociate(
     console.error("Failed to query associate table:", err);
   }
 
-  if (!associateRecord || !associateRecord.optedIn || !associateRecord.consentConfirmedAt) {
+  if (
+    !associateRecord ||
+    !associateRecord.optedIn ||
+    !associateRecord.consentConfirmedAt ||
+    !associateRecord.verifiedAt ||
+    associateRecord.unsubscribedAt
+  ) {
     return {
       hasAssociate: false,
       optedIn: false,
@@ -67,7 +78,9 @@ export async function notifyCloseAssociate(
 
   const shareValues = associateRecord.shareValues ?? false;
   const alertText = buildUrgentMessage(criticalTest, shareValues);
-  const formattedPhone = associateRecord.phone ? formatIndianPhone(associateRecord.phone) : "";
+  const plainPhone = decryptField(associateRecord.phone);
+  const plainEmail = decryptField(associateRecord.email);
+  const formattedPhone = plainPhone ? formatIndianPhone(plainPhone) : "";
 
   const whatsappUrl = formattedPhone
     ? `https://wa.me/${formattedPhone}?text=${encodeURIComponent(alertText)}`
@@ -78,18 +91,39 @@ export async function notifyCloseAssociate(
     : defaultSms;
 
   let emailSent = false;
-  if (associateRecord.email) {
-    const emailRes = await emailProvider.sendCriticalAlert({
-      to: associateRecord.email,
-      associateName: associateRecord.name || "Close Associate",
-      patientName: patientName || "Patient",
-      criticalTestName: criticalTest.name,
-      reportDate,
-      value: String(criticalTest.value),
-      unit: criticalTest.unit,
-      shareValues,
-    });
-    emailSent = emailRes.ok;
+  if (plainEmail) {
+    // Check Rate Limiting: Max 3 emails per user per hour
+    const now = Date.now();
+    const oneHourAgo = now - 60 * 60 * 1000;
+    const pastTimestamps = (userEmailRateLimits.get(userId) || []).filter((t) => t > oneHourAgo);
+
+    if (pastTimestamps.length >= MAX_EMAILS_PER_USER_PER_HOUR) {
+      console.warn(`[RATE LIMIT] Suppressing critical email alert for user ${userId} (cap of 3/hr reached).`);
+    } else {
+      const baseUrl =
+        process.env.BETTER_AUTH_URL || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+      const unsubscribeUrl = `${baseUrl}/api/associate/unsubscribe?token=${
+        associateRecord.verificationToken || associateRecord.id
+      }`;
+
+      const emailRes = await emailProvider.sendCriticalAlert({
+        to: plainEmail,
+        associateName: associateRecord.name || "Close Associate",
+        patientName: patientName || "Patient",
+        criticalTestName: criticalTest.name,
+        reportDate,
+        value: String(criticalTest.value),
+        unit: criticalTest.unit,
+        shareValues,
+        unsubscribeUrl,
+      });
+
+      if (emailRes.ok) {
+        emailSent = true;
+        pastTimestamps.push(now);
+        userEmailRateLimits.set(userId, pastTimestamps);
+      }
+    }
   }
 
   return {

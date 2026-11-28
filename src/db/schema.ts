@@ -57,7 +57,7 @@ export const verification = pgTable("verification", {
 });
 
 // ==========================================
-// REPORTVOICE DOMAIN TABLES
+// HEARMYREPORT DOMAIN TABLES
 // ==========================================
 
 export const associates = pgTable("associates", {
@@ -71,6 +71,9 @@ export const associates = pgTable("associates", {
   phone: text("phone"),
   shareValues: boolean("shareValues").notNull().default(false),
   consentConfirmedAt: timestamp("consentConfirmedAt"),
+  verificationToken: text("verificationToken"),
+  verifiedAt: timestamp("verifiedAt"),
+  unsubscribedAt: timestamp("unsubscribedAt"),
   createdAt: timestamp("createdAt").notNull().defaultNow(),
   updatedAt: timestamp("updatedAt").notNull().defaultNow(),
 });

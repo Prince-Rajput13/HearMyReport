@@ -1,46 +1,68 @@
 "use client";
 
 import { useReportStore } from "@/store/useReportStore";
-import { AlertCircle, CheckCircle2, Mic, MicOff, Send, Sparkles } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Mic, MicOff, Send, Sparkles } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
 
-export function PushToTalkButton() {
+export interface PushToTalkButtonProps {
+  onSuggestedQuestionClick?: (question: string) => void;
+  onOpenTrace?: (answerText: string, trace: string[]) => void;
+}
+
+export function PushToTalkButton({ onSuggestedQuestionClick }: PushToTalkButtonProps) {
   const {
     sessionId,
+    tests,
+    ageBucket,
+    reportLabel,
     recordingState,
-    failedVoiceAttempts,
     setRecordingState,
-    incrementFailedAttempts,
-    resetFailedAttempts,
     addQaExchange,
     disambiguationOptions,
     setDisambiguationOptions,
     setPlaybackState,
     setLatestResolutionTrace,
+    demoMode,
   } = useReportStore();
 
   const [hasApiKey, setHasApiKey] = useState(true);
+  const [showTextInput, setShowTextInput] = useState(false);
   const [textInput, setTextInput] = useState("");
-  const [lastTranscript, setLastTranscript] = useState<string | null>(null);
-  const [echoUnderstanding, setEchoUnderstanding] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const audioContextRef = useRef<AudioContext | null>(null);
-  const silenceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const lastSoundTimeRef = useRef<number>(Date.now());
   const animFrameRef = useRef<number | null>(null);
 
-  // Check if Gemini key is active
   useEffect(() => {
     fetch("/api/health")
       .then((res) => res.json())
-      .then((d) => setHasApiKey(Boolean(d.geminiConfigured)))
-      .catch(() => setHasApiKey(false));
-  }, []);
+      .then((d) => {
+        const keyConfigured = Boolean(d.geminiConfigured);
+        setHasApiKey(keyConfigured);
+        if (!keyConfigured || demoMode) {
+          setShowTextInput(true);
+        }
+      })
+      .catch(() => {
+        setHasApiKey(false);
+        setShowTextInput(true);
+      });
+  }, [demoMode]);
 
-  // Barge-in: Stop any active speech immediately
+  // Suggested questions from actual report tests (abnormal first, max 4)
+  const abnormalTests = tests.filter((t) => t.status === "HIGH" || t.status === "LOW");
+  const otherTests = tests.filter((t) => t.status === "NORMAL" || t.status === "UNSPECIFIED");
+  const candidateTests = [...abnormalTests, ...otherTests].slice(0, 4);
+
+  const suggestedQuestions = candidateTests.map((t) => {
+    if (t.status === "HIGH") return `Why is my ${t.name} high?`;
+    if (t.status === "LOW") return `Why is my ${t.name} low?`;
+    return `What does my ${t.name} reading mean?`;
+  });
+
   const triggerBargeIn = () => {
     setPlaybackState("PAUSED");
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
@@ -69,20 +91,18 @@ export function PushToTalkButton() {
         const audioBlob = new Blob(audioChunksRef.current, {
           type: mediaRecorder.mimeType || "audio/webm",
         });
+        sendAudioQuery(audioBlob);
         stream.getTracks().forEach((track) => track.stop());
-        cleanupAudioContext();
-        submitAudioQuestion(audioBlob);
+        if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       };
 
       mediaRecorder.start(250);
       setRecordingState("RECORDING");
 
-      // Set up 8-second Web Audio silence detector
       setupSilenceDetector(stream);
-    } catch (err: any) {
-      console.warn("Microphone access denied or unavailable:", err);
-      incrementFailedAttempts();
-      setErrorMessage("Microphone access denied. You can use the text input below.");
+    } catch {
+      setErrorMessage("Microphone access unavailable. You can type your question below.");
+      setShowTextInput(true);
       setRecordingState("IDLE");
     }
   };
@@ -112,17 +132,11 @@ export function PushToTalkButton() {
       const checkVolume = () => {
         analyser.getByteFrequencyData(dataArray);
         let sum = 0;
-        for (let i = 0; i < bufferLength; i++) {
-          sum += dataArray[i];
-        }
+        for (let i = 0; i < bufferLength; i++) sum += dataArray[i];
         const average = sum / bufferLength;
 
-        // If sound above threshold (~12/255), reset silence clock
-        if (average > 12) {
-          lastSoundTimeRef.current = Date.now();
-        }
+        if (average > 12) lastSoundTimeRef.current = Date.now();
 
-        // If 8 seconds of continuous silence elapsed, auto-stop
         if (Date.now() - lastSoundTimeRef.current > 8000) {
           stopRecording();
           return;
@@ -132,27 +146,19 @@ export function PushToTalkButton() {
       };
 
       animFrameRef.current = requestAnimationFrame(checkVolume);
-    } catch (e) {
-      console.warn("Silence detector setup fallback:", e);
-    }
+    } catch {}
   };
 
-  const cleanupAudioContext = () => {
-    if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-    if (silenceTimerRef.current) clearTimeout(silenceTimerRef.current);
-    if (audioContextRef.current) {
-      audioContextRef.current.close().catch(() => {});
-      audioContextRef.current = null;
-    }
-  };
-
-  const submitAudioQuestion = async (audioBlob: Blob) => {
+  const sendAudioQuery = async (audioBlob: Blob) => {
     if (!sessionId) return;
     setRecordingState("PROCESSING");
 
     const formData = new FormData();
     formData.append("sessionId", sessionId);
     formData.append("audio", audioBlob, "voice-query.webm");
+    formData.append("tests", JSON.stringify(tests));
+    formData.append("ageBucket", ageBucket);
+    formData.append("reportLabel", reportLabel || "");
 
     try {
       const res = await fetch("/api/qa", {
@@ -161,25 +167,24 @@ export function PushToTalkButton() {
       });
 
       const data = await res.json();
-
       if (!res.ok || data.error) {
-        incrementFailedAttempts();
         setErrorMessage(data.error || "Could not understand the question. Please try again.");
+        setShowTextInput(true);
         setRecordingState("IDLE");
         return;
       }
 
       handleQaSuccess(data);
-    } catch (err: any) {
-      incrementFailedAttempts();
-      setErrorMessage("Network error processing voice query. Please try again or use text.");
+    } catch {
+      setErrorMessage("Network error. Please try typing your question.");
+      setShowTextInput(true);
       setRecordingState("IDLE");
     }
   };
 
-  const submitTextQuestion = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!sessionId || !textInput.trim()) return;
+  const submitTextQuestion = async (queryText?: string) => {
+    const q = (queryText || textInput).trim();
+    if (!sessionId || !q) return;
 
     setRecordingState("PROCESSING");
     setErrorMessage(null);
@@ -190,12 +195,14 @@ export function PushToTalkButton() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           sessionId,
-          text: textInput.trim(),
+          text: q,
+          tests,
+          ageBucket,
+          reportLabel,
         }),
       });
 
       const data = await res.json();
-
       if (!res.ok || data.error) {
         setErrorMessage(data.error || "Failed to process question.");
         setRecordingState("IDLE");
@@ -204,24 +211,13 @@ export function PushToTalkButton() {
 
       setTextInput("");
       handleQaSuccess(data);
-    } catch (err: any) {
+    } catch {
       setErrorMessage("Failed to submit question.");
       setRecordingState("IDLE");
     }
   };
 
   const handleQaSuccess = (data: any) => {
-    resetFailedAttempts();
-    setLastTranscript(data.transcript);
-
-    // Echo understanding
-    if (data.citations && data.citations.length > 0) {
-      const testNames = data.citations.map((c: any) => c.testName).join(", ");
-      setEchoUnderstanding(`Understood: Asking about ${testNames}`);
-    } else {
-      setEchoUnderstanding(`Understood: "${data.transcript}"`);
-    }
-
     if (data.disambiguationOptions && data.disambiguationOptions.length > 0) {
       setDisambiguationOptions(data.disambiguationOptions);
     } else {
@@ -240,70 +236,64 @@ export function PushToTalkButton() {
     setLatestResolutionTrace(data.resolutionTrace || []);
     setRecordingState("IDLE");
 
-    // Play response audio or speech with female voice
+    // Inline auto-play response audio if available
     if (data.clipId) {
-      const audio = new Audio(`/api/tts/clip/${data.clipId}`);
-      audio.play().catch(() => {});
+      new Audio(`/api/tts/clip/${data.clipId}`).play().catch(() => {});
     } else if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
       const utt = new SpeechSynthesisUtterance(data.spokenText);
       utt.rate = 0.94;
       utt.pitch = 1.02;
       utt.lang = "en-IN";
-
-      const voices = window.speechSynthesis.getVoices();
-      const preferredNames = ["Google UK English Female", "Samantha", "Veena", "Karen", "Moira", "Fiona"];
-      let selectedVoice = voices.find(v => preferredNames.some(name => v.name.toLowerCase().includes(name.toLowerCase())));
-      if (!selectedVoice) {
-        selectedVoice = voices.find(v => v.lang.startsWith("en") && (v.name.toLowerCase().includes("female") || v.name.toLowerCase().includes("woman")));
-      }
-      if (!selectedVoice) {
-        selectedVoice = voices.find(v => v.lang.startsWith("en"));
-      }
-      if (selectedVoice) {
-        utt.voice = selectedVoice;
-      }
-
       window.speechSynthesis.speak(utt);
     }
   };
 
-  const handleDisambiguationSelect = (optionName: string) => {
-    setDisambiguationOptions(null);
-    setTextInput(optionName);
-    if (!sessionId) return;
-    setRecordingState("PROCESSING");
-
-    fetch("/api/qa", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionId, text: optionName }),
-    })
-      .then((r) => r.json())
-      .then((data) => {
-        handleQaSuccess(data);
-      })
-      .catch(() => setRecordingState("IDLE"));
-  };
-
-  // Condition to reveal text input: >= 2 failed voice attempts OR no Gemini key
-  const showFallbackInput = failedVoiceAttempts >= 2 || !hasApiKey;
+  const isDemo = demoMode || !hasApiKey;
 
   return (
-    <div id="qa-section" className="w-full flex flex-col items-center">
-      {/* Disambiguation Buttons */}
+    <div className="w-full space-y-5">
+      {/* Suggested question chips from actual report */}
+      {suggestedQuestions.length > 0 && (
+        <div className="space-y-2">
+          <span className="text-xs font-semibold text-ink-muted block">
+            Suggested questions from your report:
+          </span>
+          <div className="flex flex-wrap gap-2">
+            {suggestedQuestions.map((sq, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => {
+                  onSuggestedQuestionClick?.(sq);
+                  submitTextQuestion(sq);
+                }}
+                className="py-1.5 px-3 rounded-control text-xs font-medium bg-paper hover:bg-cream border border-line text-ink transition-colors cursor-pointer text-left"
+              >
+                {sq}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Disambiguation choices if needed */}
       {disambiguationOptions && disambiguationOptions.length > 0 && (
-        <div className="w-full max-w-xl mb-6 p-4 rounded-3xl bg-amber-50 border-2 border-amber-300 shadow-sm">
-          <p className="text-sm font-bold text-amber-900 mb-3 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-amber-600" />
-            Did you mean one of these specific tests?
+        <div className="p-4 rounded-panel bg-cream border border-line space-y-2.5">
+          <p className="text-sm font-semibold text-ink flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-teal" />
+            <span>Did you mean one of these specific tests?</span>
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="flex flex-wrap gap-2">
             {disambiguationOptions.map((opt) => (
               <button
                 key={opt}
-                onClick={() => handleDisambiguationSelect(opt)}
-                className="py-3 px-4 rounded-2xl bg-white hover:bg-amber-100 text-amber-950 font-extrabold text-sm border border-amber-300 shadow-2xs transition-all text-center focus-visible:ring-4 active:scale-95 cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setDisambiguationOptions(null);
+                  submitTextQuestion(opt);
+                }}
+                className="py-1.5 px-3 rounded-control bg-paper hover:bg-line/40 text-ink text-xs font-semibold border border-line transition-colors"
               >
                 Check {opt}
               </button>
@@ -312,104 +302,102 @@ export function PushToTalkButton() {
         </div>
       )}
 
-      {/* Main Push-To-Talk Button */}
-      <div className="relative flex flex-col items-center justify-center my-4">
-        {/* Pulsing visual rings during active recording */}
-        {recordingState === "RECORDING" && (
-          <div className="absolute w-36 h-36 rounded-full bg-[#DC2626]/20 animate-ping pointer-events-none" />
+      {errorMessage && (
+        <div className="p-3 rounded-control bg-rose-tint border border-rose text-rose text-xs font-semibold">
+          {errorMessage}
+        </div>
+      )}
+
+      {/* Main Mic & Text Input Area */}
+      <div className="bg-paper rounded-panel border border-line p-6 flex flex-col items-center justify-center text-center space-y-4">
+        {isDemo && (
+          <p className="text-xs text-ink-muted">
+            Demo mode active: Speech uses your browser&apos;s voice. Type your question below or use the microphone.
+          </p>
         )}
 
-        <button
-          onMouseDown={startRecording}
-          onMouseUp={stopRecording}
-          onTouchStart={(e) => {
-            e.preventDefault();
-            startRecording();
-          }}
-          onTouchEnd={(e) => {
-            e.preventDefault();
-            stopRecording();
-          }}
-          disabled={recordingState === "PROCESSING"}
-          className={`relative z-10 w-28 h-28 sm:w-34 sm:h-34 rounded-full flex flex-col items-center justify-center font-extrabold text-white shadow-xl transition-all select-none cursor-pointer active:scale-95 ${
-            recordingState === "RECORDING"
-              ? "bg-[#DC2626] ring-8 ring-[#FECACA] scale-105"
-              : recordingState === "PROCESSING"
-              ? "bg-amber-600 opacity-90 animate-pulse"
-              : "bg-[#DC2626] hover:bg-[#B91C1C] ring-6 ring-[#FEF2F2]"
-          }`}
-        >
-          {recordingState === "RECORDING" ? (
-            <>
-              <MicOff className="w-10 h-10 mb-1" />
-              <span className="text-[11px] uppercase tracking-wider font-extrabold">Release</span>
-            </>
-          ) : recordingState === "PROCESSING" ? (
-            <>
-              <Sparkles className="w-10 h-10 mb-1 animate-spin" />
-              <span className="text-[11px] uppercase tracking-wider font-extrabold">Analyzing...</span>
-            </>
-          ) : (
-            <>
-              <Mic className="w-10 h-10 mb-1" />
-              <span className="text-[11px] uppercase tracking-wider font-extrabold">Hold to Talk</span>
-            </>
+        {/* Large Teal Microphone Button */}
+        <div className="relative flex flex-col items-center">
+          {recordingState === "RECORDING" && (
+            <div className="absolute -inset-3 rounded-full bg-teal-tint animate-pulse-wave pointer-events-none" />
           )}
-        </button>
 
-        <p className="mt-4 text-sm font-semibold text-[#4B5563] text-center">
-          {recordingState === "RECORDING"
-            ? "Listening... Speak your question now (Auto-stops on 8s silence)"
-            : recordingState === "PROCESSING"
-            ? "Verifying clinical data and synthesizing response..."
-            : "Press & hold the microphone to ask about any test"}
-        </p>
-      </div>
+          <button
+            type="button"
+            onMouseDown={startRecording}
+            onMouseUp={stopRecording}
+            onTouchStart={(e) => {
+              e.preventDefault();
+              startRecording();
+            }}
+            onTouchEnd={(e) => {
+              e.preventDefault();
+              stopRecording();
+            }}
+            disabled={recordingState === "PROCESSING"}
+            aria-label={recordingState === "RECORDING" ? "Release to send question" : "Press and hold to speak"}
+            className={`relative z-10 w-16 h-16 rounded-full flex items-center justify-center text-cream transition-all cursor-pointer shadow-sm active:scale-95 focus-visible:outline-teal ${
+              recordingState === "RECORDING"
+                ? "bg-rose ring-4 ring-rose-tint"
+                : recordingState === "PROCESSING"
+                ? "bg-teal-tint text-teal animate-pulse"
+                : "bg-teal hover:opacity-90"
+            }`}
+          >
+            {recordingState === "RECORDING" ? (
+              <MicOff className="w-7 h-7" />
+            ) : (
+              <Mic className="w-7 h-7" />
+            )}
+          </button>
 
-      {/* Transcript & Understanding Echo */}
-      {echoUnderstanding && (
-        <div className="w-full max-w-xl p-4 mt-2 mb-3 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] text-sm flex items-center gap-2.5 shadow-2xs">
-          <CheckCircle2 className="w-5 h-5 text-[#DC2626] shrink-0" />
-          <span className="font-bold">{echoUnderstanding}</span>
+          <p className="text-xs text-ink-muted mt-2" aria-live="polite" aria-atomic="true">
+            {recordingState === "RECORDING"
+              ? "Listening... Release when done (Auto-stops on 8s silence)"
+              : recordingState === "PROCESSING"
+              ? "Synthesizing answer..."
+              : "Press and hold to speak"}
+          </p>
         </div>
-      )}
 
-      {/* Error message banner */}
-      {errorMessage && (
-        <div className="w-full max-w-xl p-4 mt-2 mb-3 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-[#991B1B] text-sm flex items-center gap-2.5">
-          <AlertCircle className="w-5 h-5 text-[#DC2626] shrink-0" />
-          <span>{errorMessage}</span>
+        {/* "Type instead" link toggle */}
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowTextInput(!showTextInput)}
+            className="text-xs font-semibold text-teal hover:underline"
+          >
+            {showTextInput ? "Hide text input" : "Type instead"}
+          </button>
         </div>
-      )}
 
-      {/* Fallback Text Input (Revealed after 2 failed voice attempts or if GEMINI_API_KEY is unset) */}
-      {showFallbackInput && (
-        <div className="w-full max-w-xl mt-4 p-5 rounded-3xl bg-white border border-[#E5E7EB] shadow-xs">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-[#4B5563]">
-              {hasApiKey ? "Text Fallback Active (2 Voice Attempts Failed)" : "Text Mode Active (Zero-Key Demo)"}
-            </span>
-          </div>
-
-          <form onSubmit={submitTextQuestion} className="flex gap-2">
+        {/* Text Input Box */}
+        {showTextInput && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              submitTextQuestion();
+            }}
+            className="w-full flex items-center gap-2 pt-2 max-w-xl"
+          >
             <input
               type="text"
               value={textInput}
               onChange={(e) => setTextInput(e.target.value)}
-              placeholder="e.g. What does my potassium level mean?"
-              className="flex-1 px-4 py-3 rounded-2xl border border-[#E5E7EB] bg-[#FAFAFA] text-[#111827] text-base focus:ring-2 focus:ring-[#DC2626] focus:bg-white focus:outline-none"
+              placeholder="Ask about kidney, sugar, thyroid, or a specific test..."
+              className="flex-1 px-3.5 py-2.5 rounded-control border border-line bg-cream text-ink text-sm focus-visible:outline-teal placeholder:text-ink-muted/50"
             />
             <button
               type="submit"
-              disabled={!textInput.trim() || recordingState === "PROCESSING"}
-              className="px-5 py-3 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-40 text-white font-bold flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer shadow-xs"
+              disabled={recordingState === "PROCESSING" || !textInput.trim()}
+              className="py-2.5 px-4 rounded-control bg-teal text-cream hover:opacity-90 disabled:opacity-40 font-semibold text-sm transition-opacity flex items-center gap-1.5 focus-visible:outline-teal"
             >
-              <Send className="w-4 h-4" />
               <span>Ask</span>
+              <Send className="w-3.5 h-3.5" />
             </button>
           </form>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

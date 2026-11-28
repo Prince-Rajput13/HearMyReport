@@ -1,4 +1,4 @@
-# ReportVoice — Voice-First Medical Lab Report Explainer
+# HearMyReport — Voice-First Medical Lab Report Explainer
 
 > Built for the **Scaler × Wispr "India Runs on Voice" Hackathon**.  
 > Voice-first lab report explainer for adults in India. Calm, accurate spoken explanations grounded strictly in your pathology report's exact numbers.
@@ -7,7 +7,7 @@
 
 ## ⚡ Critical Zero-Key Boot (Hackathon Pass/Fail Requirement)
 
-ReportVoice boots cleanly with **ZERO external API keys**:
+HearMyReport boots cleanly with **ZERO external API keys**:
 - If `GEMINI_API_KEY` is unset, the app runs in **Text / Demo Mode** with 100% of the deterministic clinical rules, coordinate PDF extraction, safety guardrails, and inspection trace drawer active. A clear non-blocking banner notifies the user without crashing.
 - Includes a **1-Tap Demo Mode** button on the home screen that instantly loads a bundled 22-page synthetic Indian lab report (`data/sample-report.pdf`).
 - Includes dev fallbacks for database and auth secrets (`BETTER_AUTH_SECRET`), automatically applying Drizzle migrations on startup.
@@ -90,7 +90,7 @@ pnpm test
 
 ```
 ===============================================================================
-            REPORTVOICE CLINICAL ACCURACY & SAFETY SCORECARD                   
+            HEARMYREPORT CLINICAL ACCURACY & SAFETY SCORECARD                   
             Scaler × Wispr 'India Runs on Voice' Hackathon                     
 ===============================================================================
 

@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { GEMINI_STT_MODEL } from "../../config/models";
 import { ProviderResult, STTProvider, STTTranscriptResult } from "./types";
 
 export class GeminiSTTProvider implements STTProvider {
@@ -11,7 +12,8 @@ export class GeminiSTTProvider implements STTProvider {
   async transcribe(
     audioBuffer: Buffer | Uint8Array,
     mimeType: "audio/webm" | "audio/wav",
-    hints?: string[]
+    hints?: string[],
+    verbatimVerify?: boolean
   ): Promise<ProviderResult<STTTranscriptResult>> {
     const client = this.getClient();
     if (!client) {
@@ -26,7 +28,16 @@ export class GeminiSTTProvider implements STTProvider {
       ? audioBuffer.toString("base64")
       : Buffer.from(audioBuffer).toString("base64");
 
-    const promptText = `Listen carefully to this spoken audio clip from an Indian patient asking questions about their lab test report.
+    const promptText = verbatimVerify
+      ? `Listen to this spoken audio clip for clinical round-trip verification.
+Instructions:
+1. Transcribe every spoken word and number strictly verbatim. Do NOT auto-correct, normalize, or fix mispronounced numbers or medical terms.
+2. Medical keyterms that may be mentioned: ${hints && hints.length > 0 ? hints.slice(0, 30).join(", ") : "Hemoglobin, Potassium, Creatinine, Sugar, Cholesterol, Thyroid, TSH, Liver, Kidney"}.
+3. Return strict JSON with:
+   - transcript: string (the exact spoken audio transcribed verbatim)
+   - detectedLanguage: string (e.g. "en")
+   - confidence: number between 0.0 and 1.0`
+      : `Listen carefully to this spoken audio clip from an Indian patient asking questions about their lab test report.
 Instructions:
 1. Transcribe the audio verbatim in English. If the speech is in an Indian language (e.g. Hindi, Tamil, Telugu), transcribe the words or translate to English if spoken in vernacular, but note the detectedLanguage.
 2. Medical keyterms that may be mentioned: ${hints && hints.length > 0 ? hints.slice(0, 30).join(", ") : "Hemoglobin, Potassium, Creatinine, Sugar, Cholesterol, Thyroid, TSH, Liver, Kidney"}.
@@ -37,7 +48,7 @@ Instructions:
 
     try {
       const response = await client.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: GEMINI_STT_MODEL,
         contents: [
           {
             role: "user",

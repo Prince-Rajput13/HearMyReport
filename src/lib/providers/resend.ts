@@ -42,7 +42,7 @@ export class ResendEmailProvider implements EmailProvider {
         </div>
         <p style="margin-top: 16px; font-size: 16px; color: #1e293b;">Hello ${associateName},</p>
         <p style="font-size: 15px; color: #334155; line-height: 1.6;">
-          You are listed as a Close Associate on ReportVoice. A newly analyzed lab report from <strong>${reportDate}</strong> contains a critical alert for:
+          You are listed as a Close Associate on HearMyReport. A newly analyzed lab report from <strong>${reportDate}</strong> contains a critical alert for:
         </p>
         <div style="background-color: #f8fafc; border-left: 4px solid #dc2626; padding: 12px 16px; margin: 16px 0;">
           <p style="margin: 0; font-size: 16px; font-weight: bold; color: #0f172a;">${criticalTestName}</p>
@@ -52,8 +52,13 @@ export class ResendEmailProvider implements EmailProvider {
           <strong>Recommended Action:</strong> Please get in touch with the patient or their consulting doctor promptly to ensure this result is clinically reviewed.
         </p>
         <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 24px 0;" />
+        ${
+          input.unsubscribeUrl
+            ? `<p style="font-size: 13px; color: #64748b; margin-bottom: 12px;">Don't want to receive these alerts? <a href="${input.unsubscribeUrl}" style="color: #dc2626; text-decoration: underline; font-weight: bold;">1-Click Unsubscribe</a></p>`
+            : ""
+        }
         <p style="font-size: 12px; color: #64748b;">
-          ReportVoice is an automated explainer application and does not provide medical diagnoses or prescriptions. In case of acute physical distress or medical emergency, please call 112 immediately.
+          HearMyReport is an automated explainer application and does not provide medical diagnoses or prescriptions. In case of acute physical distress or medical emergency, please call 112 immediately.
         </p>
       </div>
     `;

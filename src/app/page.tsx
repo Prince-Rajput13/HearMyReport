@@ -20,8 +20,8 @@ export default function HomePage() {
   }, [session, isPending, demoMode, router]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#FAFAFA]">
-      <div className="animate-pulse text-[#4B5563] font-semibold">Loading ReportVoice...</div>
+    <div className="min-h-screen flex items-center justify-center bg-cream">
+      <div className="text-ink-muted text-sm font-medium">Loading HearMyReport...</div>
     </div>
   );
 }

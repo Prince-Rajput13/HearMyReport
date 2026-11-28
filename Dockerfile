@@ -36,4 +36,4 @@ COPY --from=builder /app/data ./data
 
 EXPOSE 3000
 
-CMD ["sh", "-c", "pnpm db:push && pnpm start"]
+CMD ["sh", "-c", "(pnpm db:push || true) && pnpm start"]

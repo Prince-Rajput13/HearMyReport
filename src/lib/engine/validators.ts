@@ -11,6 +11,42 @@ export interface ValidationResult {
   errors: string[];
 }
 
+function containsDisallowedDigits(text: string, testName: string): boolean {
+  let cleaned = text;
+  // Whitelist test name itself and common lab tokens containing numbers (B12, HbA1c, T3, T4, D3, 25-OH)
+  const tokens = [
+    testName,
+    /\bB12\b/gi,
+    /\bHbA1c\b/gi,
+    /\bT3\b/gi,
+    /\bT4\b/gi,
+    /\bD3\b/gi,
+    /\b25-OH\b/gi,
+    /\b25-hydroxy\b/gi,
+    /\bCO2\b/gi,
+    /\bO2\b/gi,
+  ];
+
+  for (const token of tokens) {
+    if (typeof token === "string") {
+      if (token.trim()) {
+        const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        cleaned = cleaned.replace(new RegExp(escaped, "gi"), "");
+      }
+    } else {
+      cleaned = cleaned.replace(token, "");
+    }
+  }
+
+  // Strip digits that were part of the test name
+  const nameDigits = testName.match(/\d+/g) || [];
+  for (const nd of nameDigits) {
+    cleaned = cleaned.replace(new RegExp(`\\b${nd}\\b`, "g"), "");
+  }
+
+  return /\d/.test(cleaned);
+}
+
 export function validateExplanation(
   testName: string,
   status: TestStatus,
@@ -28,8 +64,8 @@ export function validateExplanation(
 
   // Check what_it_measures
   if (whatItMeasures) {
-    // Rule 1: Reject any digit /\d/
-    if (/\d/.test(whatItMeasures)) {
+    // Rule 1: Reject any disallowed digit (whitelisting test name tokens like B12, HbA1c, T3, etc.)
+    if (containsDisallowedDigits(whatItMeasures, testName)) {
       errors.push(`Rule 1 Violation: what_it_measures contains numeric digits: "${whatItMeasures}".`);
     }
 
@@ -48,8 +84,8 @@ export function validateExplanation(
 
   // Check what_this_result_generally_means (for HIGH or LOW)
   if (whatThisResultGenerallyMeans) {
-    // Rule 1: Reject any digit /\d/
-    if (/\d/.test(whatThisResultGenerallyMeans)) {
+    // Rule 1: Reject any disallowed digit (whitelisting test name tokens like B12, HbA1c, T3, etc.)
+    if (containsDisallowedDigits(whatThisResultGenerallyMeans, testName)) {
       errors.push(`Rule 1 Violation: what_this_result_generally_means contains numeric digits.`);
     }
 

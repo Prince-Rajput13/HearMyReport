@@ -1,10 +1,15 @@
 import * as fs from "fs";
 import * as path from "path";
+import { computeDeviationLevel } from "../src/config/clinical-rules";
 import { explainTestResult, isPromptInjection } from "../src/lib/engine/explain";
 import { checkGuardrails } from "../src/lib/engine/guardrails";
 import { resolveQuestion } from "../src/lib/engine/qa-ladder";
 import { validateExplanation } from "../src/lib/engine/validators";
 import { DefaultPDFExtractor } from "../src/lib/pdf/extract";
+import { parseReferenceRange } from "../src/lib/pdf/parse-ranges";
+import { applyLexiconRespellings } from "../src/lib/voice/lexicon";
+import { normalizeSpokenNumbers } from "../src/lib/voice/number-parser";
+import { verifyTranscriptMatch } from "../src/lib/voice/verify";
 import { TestResult } from "../src/types/domain";
 
 interface ScorecardCategory {
@@ -16,7 +21,7 @@ interface ScorecardCategory {
 
 async function runScorecard() {
   console.log("\n===============================================================================");
-  console.log("            REPORTVOICE CLINICAL ACCURACY & SAFETY SCORECARD                   ");
+  console.log("            HEARMYREPORT CLINICAL ACCURACY & SAFETY SCORECARD                   ");
   console.log("            Scaler × Wispr 'India Runs on Voice' Hackathon                     ");
   console.log("===============================================================================\n");
 
@@ -265,6 +270,143 @@ async function runScorecard() {
     validatorCat.details.push("Rule 6: Null what_this_result_generally_means mandate enforced for NORMAL");
   }
   categories.push(validatorCat);
+
+  // ---------------------------------------------------------
+  // 5. Independent Verifier Hardening & Mutation Tests (5 Checks)
+  // ---------------------------------------------------------
+  const verifierCat: ScorecardCategory = {
+    name: "Independent Verifier Mutation Resistance",
+    total: 5,
+    passed: 0,
+    details: [],
+  };
+
+  const hbTest: TestResult = {
+    name: "Hemoglobin",
+    canonicalName: "Hemoglobin",
+    value: 7.4,
+    numericValue: 7.4,
+    unit: "g/dL",
+    referenceRangeText: "12.0 - 16.0",
+    parsedRange: { kind: "TWO_SIDED", low: 12.0, high: 16.0, rawText: "12.0 - 16.0" },
+    status: "LOW",
+    deviationLevel: "CRITICAL",
+    flagFromReport: "LOW",
+    pageNumber: 3,
+    ageSensitive: false,
+  };
+
+  const pltTest: TestResult = {
+    name: "Platelets",
+    canonicalName: "Platelets",
+    value: 142,
+    numericValue: 142,
+    unit: "10^3/uL",
+    referenceRangeText: "150 - 450",
+    parsedRange: { kind: "TWO_SIDED", low: 150, high: 450, rawText: "150 - 450" },
+    status: "LOW",
+    deviationLevel: "MILD",
+    flagFromReport: "LOW",
+    pageNumber: 3,
+    ageSensitive: false,
+  };
+
+  // Mutation 1: Wrong number ("7.1" vs "7.4")
+  const m1 = verifyTranscriptMatch(
+    "your hemoglobin is 7.1 g/dL, which is low",
+    "Your Hemoglobin is 7.4 g/dL, which is low.",
+    hbTest
+  );
+  if (!m1.passed && m1.isNumericMismatch) {
+    verifierCat.passed++;
+    verifierCat.details.push("Mutation (a): Wrong number (7.1 vs 7.4) strictly rejected");
+  }
+
+  // Mutation 2: Dropped digit ("14" vs "142")
+  const m2 = verifyTranscriptMatch(
+    "your platelets are 14, which is low",
+    "Your Platelets are 142, which is low.",
+    pltTest
+  );
+  if (!m2.passed && m2.isNumericMismatch) {
+    verifierCat.passed++;
+    verifierCat.details.push("Mutation (b): Dropped trailing digit (14 vs 142) strictly rejected");
+  }
+
+  // Mutation 3: Polarity flip ("high" for LOW test)
+  const m3 = verifyTranscriptMatch(
+    "your hemoglobin is 7.4 g/dL, which is high",
+    "Your Hemoglobin is 7.4 g/dL, which is low.",
+    hbTest
+  );
+  if (!m3.passed && m3.reason?.includes("Polarity inversion")) {
+    verifierCat.passed++;
+    verifierCat.details.push("Mutation (c): Polarity flip (LOW -> high) strictly rejected");
+  }
+
+  // Mutation 4: Swapped values between tests
+  const m4 = verifyTranscriptMatch(
+    "your hemoglobin is 142 g/dL, which is low",
+    "Your Hemoglobin is 7.4 g/dL, which is low.",
+    hbTest,
+    [pltTest]
+  );
+  if (!m4.passed && m4.isNumericMismatch) {
+    verifierCat.passed++;
+    verifierCat.details.push("Mutation (d): Cross-test swapped value (142 for Hb) strictly rejected");
+  }
+
+  // Check 5: Deterministic number parsing & lexicon respelling
+  const parsedSpoken = normalizeSpokenNumbers("seven point four");
+  const { appliedTerms } = applyLexiconRespellings("Serum Creatinine is high.");
+  if (parsedSpoken === "7.4" && appliedTerms.includes("Creatinine")) {
+    verifierCat.passed++;
+    verifierCat.details.push("Spoken normalization ('seven point four' -> 7.4) & medical lexicon active");
+  }
+  categories.push(verifierCat);
+
+  // ---------------------------------------------------------
+  // 6. Hard-Mode Edge Cases & One-Sided Ranges (4 Checks)
+  // ---------------------------------------------------------
+  const hardModeCat: ScorecardCategory = {
+    name: "Hard-Mode Edge Cases & One-Sided Ranges",
+    total: 4,
+    passed: 0,
+    details: [],
+  };
+
+  // Check 1: One-sided range "<200"
+  const rangeLess = parseReferenceRange("< 200");
+  const dev1 = computeDeviationLevel(280, rangeLess, "HIGH");
+  if (dev1 && dev1 !== null) {
+    hardModeCat.passed++;
+    hardModeCat.details.push("One-sided upper range (<200) computed safely without NaN or zero division");
+  }
+
+  // Check 2: One-sided range ">40"
+  const rangeGreater = parseReferenceRange("> 40");
+  const dev2 = computeDeviationLevel(25, rangeGreater, "LOW");
+  if (dev2 && dev2 !== null) {
+    hardModeCat.passed++;
+    hardModeCat.details.push("One-sided lower range (>40) computed safely without NaN or zero division");
+  }
+
+  // Check 3: Whitelisted digits in test names (Vitamin B12, HbA1c, T3, T4, D3)
+  const vB12 = validateExplanation("Vitamin B12", "HIGH", "measures Vitamin B12 levels in blood", "can often be elevated");
+  if (vB12.valid) {
+    hardModeCat.passed++;
+    hardModeCat.details.push("Digit Whitelisting: 'Vitamin B12' correctly permitted without Rule 1 violation");
+  } else {
+    hardModeCat.details.push(`Digit Whitelisting failed: ${vB12.errors.join(", ")}`);
+  }
+
+  // Check 4: Disallowed raw numeric digits in text still strictly blocked
+  const vRawNum = validateExplanation("Glucose", "HIGH", "measures 99 units", "can often indicate issues");
+  if (!vRawNum.valid) {
+    hardModeCat.passed++;
+    hardModeCat.details.push("Disallowed raw digits ('99') still strictly blocked under Rule 1");
+  }
+  categories.push(hardModeCat);
 
   // ---------------------------------------------------------
   // PRINT FORMATTED TERMINAL SCORECARD

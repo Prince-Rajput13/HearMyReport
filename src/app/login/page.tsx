@@ -3,7 +3,7 @@
 import { NavBar } from "@/components/navbar/NavBar";
 import { signIn, signUp } from "@/lib/auth-client";
 import { useReportStore } from "@/store/useReportStore";
-import { ArrowRight, HeartPulse, Lock, Mail, User } from "lucide-react";
+import { ArrowRight, Lock, Mail, User } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -42,7 +42,6 @@ export default function LoginPage() {
           return;
         }
 
-        // New users go to onboarding to configure their age bracket
         setDemoMode(false);
         router.push("/onboarding");
       } else {
@@ -58,7 +57,6 @@ export default function LoginPage() {
         }
 
         setDemoMode(false);
-        // Returning users with age bucket go straight to report
         router.push("/report");
       }
     } catch (err: any) {
@@ -69,128 +67,191 @@ export default function LoginPage() {
 
   const handleContinueDemo = () => {
     setDemoMode(true);
-    router.push("/onboarding");
+    router.push("/report");
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#111827]">
+    <div className="min-h-screen flex flex-col bg-cream text-ink">
       <NavBar />
 
-      <main className="flex-1 max-w-md mx-auto w-full px-4 py-12 flex flex-col justify-center">
-        <div className="bg-white rounded-3xl p-8 sm:p-10 border border-[#E5E7EB] shadow-xl">
-          {/* Header */}
-          <div className="text-center mb-8">
-            <div className="w-12 h-12 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] mx-auto flex items-center justify-center mb-3.5 shadow-2xs">
-              <HeartPulse className="w-6 h-6" />
+      <main className="flex-1 max-w-5xl mx-auto w-full px-4 sm:px-6 py-8 sm:py-16 flex items-center">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-14 items-center w-full">
+          {/* Left: Editorial promise & illustration */}
+          <div className="space-y-6">
+            <div className="space-y-3">
+              <span className="inline-block px-3 py-1 rounded-control bg-rose-tint text-rose text-xs font-bold border border-rose">
+                Voice-first lab explainer
+              </span>
+              <h1 className="font-serif text-3xl sm:text-4xl text-ink leading-tight font-bold">
+                Understand your lab report by listening
+              </h1>
+              <p className="text-base text-ink-muted leading-relaxed">
+                HearMyReport turns dense multi-page pathology reports into a calm, spoken medical briefing with every number verified against the original printed page.
+              </p>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-[#111827] tracking-tight">
-              {isRegister ? "Create Your Account" : "Sign in to ReportVoice"}
-            </h1>
-            <p className="text-sm text-[#4B5563] mt-2">
-              {isRegister
-                ? "Securely review and explain your pathology lab reports."
-                : "Sign in with your email to view your lab reports."}
-            </p>
+
+            {/* SVG Report to Soundwave graphic */}
+            <div className="p-6 bg-paper rounded-panel border border-line">
+              <svg
+                viewBox="0 0 380 130"
+                fill="none"
+                xmlns="http://www.w3.org/2000/svg"
+                className="w-full h-auto"
+                aria-hidden="true"
+              >
+                {/* Lab report sheet */}
+                <rect x="20" y="20" width="75" height="90" rx="6" fill="#FFFBF5" stroke="#E8DCCD" strokeWidth="2" />
+                <line x1="32" y1="36" x2="65" y2="36" stroke="#2B1E26" strokeWidth="2.5" strokeLinecap="round" />
+                <line x1="32" y1="48" x2="80" y2="48" stroke="#6B5A62" strokeWidth="1.5" strokeLinecap="round" />
+                <line x1="32" y1="58" x2="72" y2="58" stroke="#6B5A62" strokeWidth="1.5" strokeLinecap="round" />
+                <line x1="32" y1="68" x2="78" y2="68" stroke="#6B5A62" strokeWidth="1.5" strokeLinecap="round" />
+                <line x1="32" y1="80" x2="58" y2="80" stroke="#B8304E" strokeWidth="2" strokeLinecap="round" />
+                <rect x="68" y="76" width="16" height="8" rx="3" fill="#F8E3E7" stroke="#B8304E" strokeWidth="1" />
+
+                {/* Transition flow */}
+                <path d="M110 65 L145 65" stroke="#1F6F6A" strokeWidth="2" strokeDasharray="4 3" strokeLinecap="round" />
+                <circle cx="155" cy="65" r="4" fill="#1F6F6A" />
+
+                {/* Soundwave bars */}
+                <g fill="#1F6F6A">
+                  <rect x="175" y="55" width="4" height="20" rx="2" />
+                  <rect x="187" y="45" width="4" height="40" rx="2" />
+                  <rect x="199" y="35" width="4" height="60" rx="2" fill="#B8304E" />
+                  <rect x="211" y="48" width="4" height="34" rx="2" />
+                  <rect x="223" y="38" width="4" height="54" rx="2" fill="#B8304E" />
+                  <rect x="235" y="52" width="4" height="26" rx="2" />
+                  <rect x="247" y="40" width="4" height="50" rx="2" />
+                  <rect x="259" y="56" width="4" height="18" rx="2" />
+                  <rect x="271" y="46" width="4" height="38" rx="2" />
+                  <rect x="283" y="58" width="4" height="14" rx="2" />
+                  <rect x="295" y="50" width="4" height="30" rx="2" />
+                  <rect x="307" y="60" width="4" height="10" rx="2" />
+                </g>
+
+                {/* Patient ear indicator */}
+                <circle cx="340" cy="65" r="16" fill="#E1EFED" stroke="#1F6F6A" strokeWidth="1.5" />
+                <path d="M336 58 C342 58, 345 61, 345 65 C345 69, 341 71, 341 74" stroke="#1F6F6A" strokeWidth="2" strokeLinecap="round" fill="none" />
+                <circle cx="341" cy="77" r="1" fill="#1F6F6A" />
+              </svg>
+              <div className="flex items-center justify-between text-xs text-ink-muted pt-2 border-t border-line mt-2">
+                <span>Direct PDF extraction</span>
+                <span>Deterministic rules</span>
+                <span>Self-hosted speech</span>
+              </div>
+            </div>
           </div>
 
-          {errorMsg && (
-            <div className="p-3.5 mb-6 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] text-sm font-semibold">
-              {errorMsg}
+          {/* Right: Auth Card */}
+          <div className="bg-paper rounded-panel p-6 sm:p-8 border border-line">
+            <div className="mb-6">
+              <h2 className="font-serif text-2xl font-bold text-ink">
+                {isRegister ? "Create an account" : "Sign in"}
+              </h2>
+              <p className="text-sm text-ink-muted mt-1">
+                {isRegister
+                  ? "Save your age group and keep a private record of your briefings."
+                  : "Sign in to access your reports, voice briefings, and question history."}
+              </p>
             </div>
-          )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {isRegister && (
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#374151] mb-1.5">
-                  Full Name
-                </label>
-                <div className="relative">
-                  <User className="w-5 h-5 text-[#9CA3AF] absolute left-3.5 top-3.5" />
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Ramesh Kumar"
-                    className="w-full pl-11 pr-4 py-3 rounded-2xl border border-[#E5E7EB] bg-[#FAFAFA] text-[#111827] text-base focus:ring-2 focus:ring-[#DC2626] focus:bg-white focus:outline-none"
-                  />
-                </div>
+            {errorMsg && (
+              <div
+                role="alert"
+                className="p-3 mb-5 rounded-control bg-rose-tint border border-rose text-rose text-sm font-medium"
+              >
+                {errorMsg}
               </div>
             )}
 
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-[#374151] mb-1.5">
-                Email Address
-              </label>
-              <div className="relative">
-                <Mail className="w-5 h-5 text-[#9CA3AF] absolute left-3.5 top-3.5" />
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="name@example.com"
-                  className="w-full pl-11 pr-4 py-3 rounded-2xl border border-[#E5E7EB] bg-[#FAFAFA] text-[#111827] text-base focus:ring-2 focus:ring-[#DC2626] focus:bg-white focus:outline-none"
-                />
-              </div>
-            </div>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {isRegister && (
+                <div>
+                  <label className="block text-xs font-bold text-ink mb-1">
+                    Your name
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-ink-muted absolute left-3 top-3" />
+                    <input
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="e.g. Ramesh Kumar"
+                      className="w-full pl-9 pr-3 py-2.5 rounded-control border border-line bg-cream text-ink text-sm focus:outline-teal focus:bg-paper"
+                    />
+                  </div>
+                </div>
+              )}
 
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-bold uppercase tracking-wider text-[#374151]">
+              <div>
+                <label className="block text-xs font-bold text-ink mb-1">
+                  Email address
+                </label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 text-ink-muted absolute left-3 top-3" />
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-control border border-line bg-cream text-ink text-sm focus:outline-teal focus:bg-paper"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-ink mb-1">
                   Password
                 </label>
-                <span className="text-[11px] text-[#6B7280]">Min 6 characters</span>
+                <div className="relative">
+                  <Lock className="w-4 h-4 text-ink-muted absolute left-3 top-3" />
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••"
+                    className="w-full pl-9 pr-3 py-2.5 rounded-control border border-line bg-cream text-ink text-sm focus:outline-teal focus:bg-paper"
+                  />
+                </div>
               </div>
-              <div className="relative">
-                <Lock className="w-5 h-5 text-[#9CA3AF] absolute left-3.5 top-3.5" />
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••"
-                  className="w-full pl-11 pr-4 py-3 rounded-2xl border border-[#E5E7EB] bg-[#FAFAFA] text-[#111827] text-base focus:ring-2 focus:ring-[#DC2626] focus:bg-white focus:outline-none"
-                />
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full mt-3 py-3 rounded-control bg-teal hover:opacity-90 disabled:opacity-50 text-paper font-bold text-sm transition-opacity cursor-pointer"
+              >
+                {loading ? "Processing..." : isRegister ? "Create account" : "Sign in"}
+              </button>
+            </form>
+
+            <div className="mt-6 pt-5 border-t border-line flex flex-col gap-3 text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg(null);
+                  setIsRegister(!isRegister);
+                }}
+                className="text-xs font-bold text-teal hover:underline cursor-pointer"
+              >
+                {isRegister
+                  ? "Already have an account? Sign in"
+                  : "Need an account? Create one"}
+              </button>
+
+              <div className="pt-2">
+                <button
+                  type="button"
+                  onClick={handleContinueDemo}
+                  className="inline-flex items-center gap-1.5 text-xs text-ink-muted hover:text-ink transition-colors cursor-pointer"
+                >
+                  <span>Try the sample report</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full mt-2 py-4 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white font-extrabold text-base shadow-md transition-all active:scale-95 cursor-pointer"
-            >
-              {loading ? "Processing..." : isRegister ? "Create Account" : "Sign In"}
-            </button>
-          </form>
-
-          {/* Toggle and Demo mode */}
-          <div className="mt-6 pt-6 border-t border-[#E5E7EB] flex flex-col gap-3.5 text-center">
-            <button
-              type="button"
-              onClick={() => setIsRegister(!isRegister)}
-              className="text-sm font-bold text-[#DC2626] hover:text-[#B91C1C] cursor-pointer"
-            >
-              {isRegister
-                ? "Already have an account? Sign In"
-                : "Need an account? Create one"}
-            </button>
-
-            {/* Clearly Labeled "Continue in Demo Mode" Button */}
-            <button
-              type="button"
-              onClick={handleContinueDemo}
-              className="w-full py-3.5 rounded-2xl bg-[#F3F4F6] hover:bg-[#E5E7EB] text-[#111827] font-extrabold text-sm border border-[#E5E7EB] transition-all active:scale-95 flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
-            >
-              <span>Continue in Demo Mode</span>
-              <ArrowRight className="w-4 h-4 text-[#DC2626]" />
-            </button>
-
-            <p className="text-[11px] text-[#6B7280] leading-tight">
-              Demo mode loads bundled synthetic reports with zero keys or database needed.
-            </p>
           </div>
         </div>
       </main>

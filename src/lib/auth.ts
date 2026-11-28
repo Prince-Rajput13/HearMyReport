@@ -3,6 +3,14 @@ import * as schema from "@/db/schema";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 
+const isStrictProduction =
+  process.env.VERCEL_ENV === "production" ||
+  process.env.REQUIRE_STRICT_SECRETS === "true";
+
+if (isStrictProduction && (!process.env.BETTER_AUTH_SECRET || process.env.BETTER_AUTH_SECRET.trim().length < 16)) {
+  throw new Error("CRITICAL SECURITY ERROR: BETTER_AUTH_SECRET must be configured with at least 16 characters in production environments.");
+}
+
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
     provider: "pg",

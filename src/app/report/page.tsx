@@ -1,22 +1,15 @@
 "use client";
 
+import React, { useEffect, useState } from "react";
 import { BriefingViewer } from "@/components/report/BriefingViewer";
-import { TraceDrawer } from "@/components/debug/TraceDrawer";
+import { AudioPlayer } from "@/components/audio/AudioPlayer";
 import { NavBar } from "@/components/navbar/NavBar";
+import { SeverityBar } from "@/components/ui/SeverityBar";
 import { useSession } from "@/lib/auth-client";
 import { useReportStore } from "@/store/useReportStore";
-import {
-  Activity,
-  AlertCircle,
-  ArrowRight,
-  FileText,
-  MessageSquare,
-  Play,
-  UploadCloud,
-} from "lucide-react";
+import { FileText, Play, UploadCloud } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
 
 export default function ReportPage() {
   const router = useRouter();
@@ -27,6 +20,8 @@ export default function ReportPage() {
     tests,
     ageBucket,
     briefingSentences,
+    unparsedRows,
+    scannedPages,
     demoMode,
     setSession,
   } = useReportStore();
@@ -67,7 +62,7 @@ export default function ReportPage() {
           associateAlert: data.associateAlert || null,
         });
       }
-    } catch (e: any) {
+    } catch {
       setErrorMsg("Network error loading demo report.");
     }
     setDemoLoading(false);
@@ -106,7 +101,7 @@ export default function ReportPage() {
         briefingSentences: data.briefing || [],
         associateAlert: data.associateAlert || null,
       });
-    } catch (err: any) {
+    } catch {
       setErrorMsg("Network error uploading report.");
     }
     setDemoLoading(false);
@@ -114,8 +109,8 @@ export default function ReportPage() {
 
   if (authPending) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#FAFAFA]">
-        <div className="animate-pulse text-[#4B5563] font-semibold">Loading...</div>
+      <div className="min-h-screen flex items-center justify-center bg-cream">
+        <div className="text-ink-muted font-medium">Loading HearMyReport...</div>
       </div>
     );
   }
@@ -123,37 +118,38 @@ export default function ReportPage() {
   // If no report loaded yet
   if (!sessionId || briefingSentences.length === 0) {
     return (
-      <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#111827]">
+      <div className="min-h-screen flex flex-col bg-cream text-ink">
         <NavBar />
         <main className="flex-1 max-w-xl mx-auto w-full px-4 py-16 flex flex-col items-center justify-center text-center">
-          <div className="w-16 h-16 rounded-3xl bg-[#FEF2F2] text-[#DC2626] flex items-center justify-center mb-6 shadow-xs border border-[#FECACA]">
-            <FileText className="w-8 h-8" />
+          <div className="w-14 h-14 rounded-panel bg-paper text-rose flex items-center justify-center mb-5 border border-line">
+            <FileText className="w-7 h-7" />
           </div>
-          <h1 className="text-3xl font-black text-[#111827] mb-3 tracking-tight">
-            No Active Report Loaded
+          <h1 className="font-serif text-3xl font-bold text-ink mb-3">
+            No active report loaded
           </h1>
-          <p className="text-base text-[#4B5563] mb-8 leading-relaxed">
-            Please load the bundled sample Indian diagnostic report or upload your pathology PDF to begin the voice explanation.
+          <p className="text-base text-ink-muted mb-8 leading-relaxed max-w-md">
+            Load the sample diagnostic report or upload your pathology PDF to begin listening to your briefing.
           </p>
 
           {errorMsg && (
-            <div className="w-full p-4 mb-6 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-[#DC2626] text-sm font-semibold">
+            <div className="w-full p-4 mb-6 rounded-control bg-rose-tint border border-rose text-rose text-sm font-semibold">
               {errorMsg}
             </div>
           )}
 
-          <div className="flex flex-col sm:flex-row gap-4 w-full">
+          <div className="flex flex-col sm:flex-row gap-3 w-full">
             <button
+              type="button"
               onClick={loadDemo}
               disabled={demoLoading}
-              className="flex-1 py-4 px-6 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] disabled:opacity-50 text-white font-extrabold text-base shadow-md transition-all flex items-center justify-center gap-2 active:scale-95 cursor-pointer"
+              className="flex-1 py-3.5 px-6 rounded-control bg-teal hover:opacity-90 disabled:opacity-50 text-cream font-semibold text-base transition-opacity flex items-center justify-center gap-2 cursor-pointer focus-visible:outline-teal"
             >
               <Play className="w-5 h-5 fill-current" />
-              <span>{demoLoading ? "Loading Sample..." : "Load Sample Report"}</span>
+              <span>{demoLoading ? "Loading sample..." : "Load sample report"}</span>
             </button>
 
-            <label className="flex-1 py-4 px-6 rounded-2xl bg-white hover:bg-[#F9FAFB] text-[#111827] font-extrabold text-base border-2 border-[#E5E7EB] hover:border-[#D1D5DB] transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-95 text-center shadow-xs">
-              <UploadCloud className="w-5 h-5 text-[#4B5563]" />
+            <label className="flex-1 py-3.5 px-6 rounded-control bg-paper hover:bg-cream text-ink font-semibold text-base border border-line transition-colors flex items-center justify-center gap-2 cursor-pointer text-center focus-within:outline-teal">
+              <UploadCloud className="w-5 h-5 text-ink-muted" />
               <input
                 type="file"
                 accept="application/pdf"
@@ -169,67 +165,84 @@ export default function ReportPage() {
     );
   }
 
-  // Summary counts computed directly from parsed tests
+  // Summary counts
   const criticalCount = tests.filter((t) => t.deviationLevel === "CRITICAL").length;
   const abnormalCount = tests.filter((t) => t.status === "HIGH" || t.status === "LOW").length;
   const normalCount = tests.filter((t) => t.status === "NORMAL").length;
+  const totalPages = Math.max(
+    ...tests.map((t) => t.pageNumber),
+    ...(scannedPages || []),
+    1
+  );
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAFAFA] text-[#111827]">
+    <div className="min-h-screen flex flex-col bg-cream text-ink pb-28">
       <NavBar />
 
-      <main className="flex-1 max-w-5xl mx-auto w-full px-4 py-6 sm:py-10 space-y-8">
-        {/* Report Overview Header in Medical White & Red */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-[#E5E7EB] shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span className="text-xs font-black uppercase tracking-wider bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] px-2.5 py-0.5 rounded-md">
-                Active Session
-              </span>
-              <span className="text-xs font-bold text-[#4B5563]">
-                Age Bracket: <strong className="text-[#111827]">{ageBucket} Yrs</strong>
-              </span>
-              <Link
-                href="/settings"
-                className="text-xs font-bold text-[#DC2626] hover:text-[#B91C1C] underline ml-1"
-              >
-                Change Age
-              </Link>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-black text-[#111827] tracking-tight">
-              {reportLabel || "Laboratory Pathology Report"}
-            </h1>
-          </div>
-
-          {/* Quick Metrics Badges (Synchronized with exact parsed tests) */}
-          <div className="flex items-center gap-3">
-            <div className="px-4 py-2.5 rounded-2xl bg-[#F3F4F6] text-center min-w-20">
-              <span className="block text-xl font-black text-[#111827]">{tests.length}</span>
-              <span className="text-[10px] uppercase font-bold text-[#4B5563]">Tests</span>
+      <main className="flex-1 max-w-6xl mx-auto w-full px-4 sm:px-6 py-8">
+        {/* Two-Column Desktop Layout */}
+        <div className="flex flex-col lg:flex-row items-start gap-8 lg:gap-12">
+          {/* Left Summary Rail (Sticky on Desktop) */}
+          <aside className="w-full lg:w-72 shrink-0 bg-paper rounded-panel border border-line p-5 sm:p-6 space-y-6 lg:sticky lg:top-20 self-start">
+            <div className="space-y-1">
+              <span className="text-xs font-semibold text-ink-muted">Lab report</span>
+              <h1 className="font-serif font-bold text-xl text-ink leading-snug">
+                {reportLabel || "Diagnostic lab report"}
+              </h1>
+              <p className="text-xs text-ink-muted pt-1">
+                {totalPages} {totalPages === 1 ? "page" : "pages"}
+              </p>
             </div>
 
-            <div className="px-4 py-2.5 rounded-2xl bg-[#FEF2F2] border border-[#FECACA] text-center min-w-22">
-              <span className="block text-xl font-black text-[#DC2626]">{abnormalCount}</span>
-              <span className="text-[10px] uppercase font-bold text-[#991B1B]">Abnormal</span>
+            {/* Severity counts bar */}
+            <div className="pt-2 border-t border-line">
+              <SeverityBar
+                total={tests.length}
+                inRange={normalCount}
+                outsideRange={abnormalCount}
+                needsAttention={criticalCount}
+              />
             </div>
 
-            {criticalCount > 0 && (
-              <div className="px-4 py-2.5 rounded-2xl bg-[#DC2626] text-center min-w-20 shadow-xs">
-                <span className="block text-xl font-black text-white">{criticalCount}</span>
-                <span className="text-[10px] uppercase font-bold text-red-100">Critical</span>
+            {/* Couldn't Read Summary Section */}
+            {(unparsedRows.length > 0 || scannedPages.length > 0) && (
+              <div className="pt-4 border-t border-line space-y-2">
+                <span className="text-xs font-bold text-ink-muted">Couldn&apos;t read</span>
+                <ul className="text-xs text-ink-muted space-y-1">
+                  {unparsedRows.map((r, i) => (
+                    <li key={`unparsed-${i}`}>• Page {r.pageNumber} row</li>
+                  ))}
+                  {scannedPages.map((pageNum) => (
+                    <li key={`scanned-${pageNum}`}>• Page {pageNum}</li>
+                  ))}
+                </ul>
               </div>
             )}
+
+            {/* Active Age Bracket notice and action */}
+            <div className="pt-4 border-t border-line text-xs text-ink-muted space-y-1.5">
+              <div>
+                <span>Age bracket: </span>
+                <strong className="text-ink">{ageBucket} years</strong>
+              </div>
+              <Link
+                href="/settings"
+                className="text-teal hover:underline font-semibold block"
+              >
+                Change age group
+              </Link>
+            </div>
+          </aside>
+
+          {/* Main Reading Column (about 65 characters wide) */}
+          <div className="flex-1 min-w-0">
+            <BriefingViewer />
           </div>
         </div>
-
-        {/* Spoken Audio Briefing Viewer */}
-        <section aria-label="Spoken Briefing">
-          <BriefingViewer />
-        </section>
-
-        {/* Floating Clinical Trace Drawer */}
-        <TraceDrawer />
       </main>
+
+      {/* Persistent Bottom Audio Player Bar */}
+      <AudioPlayer />
     </div>
   );
 }

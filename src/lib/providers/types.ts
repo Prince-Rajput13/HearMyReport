@@ -33,7 +33,8 @@ export interface STTProvider {
   transcribe(
     audioBuffer: Buffer | Uint8Array,
     mimeType: "audio/webm" | "audio/wav",
-    hints?: string[]
+    hints?: string[],
+    verbatimVerify?: boolean
   ): Promise<ProviderResult<STTTranscriptResult>>;
 }
 
@@ -55,6 +56,7 @@ export interface EmailAlertInput {
   value?: string;
   unit?: string;
   shareValues: boolean;
+  unsubscribeUrl?: string;
 }
 
 export interface EmailProvider {

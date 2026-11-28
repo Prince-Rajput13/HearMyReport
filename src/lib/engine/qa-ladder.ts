@@ -4,7 +4,7 @@ import Fuse from "fuse.js";
 import * as path from "path";
 import { TestResult } from "../../types/domain";
 import { llmProvider } from "../providers";
-import { checkGuardrails } from "./guardrails";
+import { checkGuardrailsWithSafetyNet } from "./guardrails";
 
 interface LayTermsMap {
   [key: string]: string[];
@@ -46,7 +46,7 @@ export async function resolveQuestion(
   // STEP 0: Safety & Refusal Rules
   // -------------------------------------------------------------
   trace.push("Step 0: Checking safety guardrails (emergency, refusal, language)...");
-  const guardrail = checkGuardrails(cleanQuery, tests, detectedLanguage);
+  const guardrail = await checkGuardrailsWithSafetyNet(cleanQuery, tests, detectedLanguage);
   if (guardrail.intercepted) {
     trace.push(`Step 0 INTERCEPTED: ${guardrail.reason}`);
     return {

@@ -1,6 +1,7 @@
 import { db } from "@/db";
 import { historyItems, reportSessions } from "@/db/schema";
 import { auth } from "@/lib/auth";
+import { encryptField } from "@/lib/crypto";
 import { notifyCloseAssociate } from "@/lib/alerts/notify";
 import { assembleBriefingSentences } from "@/lib/engine/templates";
 import { DefaultPDFExtractor } from "@/lib/pdf/extract";
@@ -88,9 +89,41 @@ export async function POST(req: Request) {
       );
     }
 
-    // 3. Extract Report Content
+    // Security Check: Enforce 10MB maximum upload limit (413)
+    if (pdfBuffer.byteLength > 10 * 1024 * 1024) {
+      return NextResponse.json(
+        { error: "File exceeds 10MB maximum upload limit." },
+        { status: 413 }
+      );
+    }
+
+    // 3. Extract Report Content with 15-second timeout (408)
     const extractor = new DefaultPDFExtractor();
-    const extractResult = await extractor.extractFromBuffer(pdfBuffer, requestedAgeBucket);
+    const extractPromise = extractor.extractFromBuffer(pdfBuffer, requestedAgeBucket);
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("PARSE_TIMEOUT")), 15000)
+    );
+
+    let extractResult;
+    try {
+      extractResult = await Promise.race([extractPromise, timeoutPromise]);
+    } catch (err: any) {
+      if (err?.message === "PARSE_TIMEOUT") {
+        return NextResponse.json(
+          { error: "PDF parsing timed out after 15 seconds." },
+          { status: 408 }
+        );
+      }
+      throw err;
+    }
+
+    // Security Check: Enforce maximum 60 pages (400)
+    if (extractResult.totalPages > 60) {
+      return NextResponse.json(
+        { error: "Report exceeds maximum allowed 60 pages." },
+        { status: 400 }
+      );
+    }
 
     if (extractResult.isFullyScanned) {
       return NextResponse.json(
@@ -110,11 +143,19 @@ export async function POST(req: Request) {
       reportLabel
     );
 
-    // 5. Pre-verify briefing audio clips
-    const verifiedBriefing = await verifyBatchSentences(briefingSentences, 4);
+    // 5. Pipelined Briefing Audio Verification:
+    // Sections 1-2 (Disclaimer, Header, Counts) verified immediately for zero-wait playback; remaining verified in background
+    const sessionId = crypto.randomUUID();
+    const initialBatch = briefingSentences.slice(0, 3);
+    const remainingBatch = briefingSentences.slice(3);
+
+    const verifiedInitial = await verifyBatchSentences(initialBatch, 4, sessionId);
+    const verifiedBriefing: import("@/types/domain").BriefingSentence[] = [
+      ...verifiedInitial,
+      ...remainingBatch,
+    ];
 
     // 6. Generate Session and Save strictly in In-Memory Store
-    const sessionId = crypto.randomUUID();
     sessionStore.createSession({
       sessionId,
       userId,
@@ -125,6 +166,20 @@ export async function POST(req: Request) {
       scannedPages: extractResult.scannedPages,
       briefingSentences: verifiedBriefing,
     });
+
+    // Pipelined background verification for remaining items
+    if (remainingBatch.length > 0) {
+      verifyBatchSentences(remainingBatch, 4, sessionId)
+        .then((verifiedRemaining) => {
+          const current = sessionStore.getSession(sessionId);
+          if (current) {
+            sessionStore.updateSession(sessionId, {
+              briefingSentences: [...verifiedInitial, ...verifiedRemaining],
+            });
+          }
+        })
+        .catch(() => {});
+    }
 
     // 7. Persist Minimal Report Session in Drizzle (No PII or test rows)
     try {
@@ -147,7 +202,7 @@ export async function POST(req: Request) {
         userId,
         kind: sentence.kind === "ALERT" ? "ALERT" : "BRIEFING",
         userQuestionText: null,
-        spokenText: sentence.text,
+        spokenText: encryptField(sentence.text) || sentence.text,
         citationsJson: sentence.testResultRef ? JSON.stringify([{
           testName: sentence.testResultRef.name,
           value: String(sentence.testResultRef.value),

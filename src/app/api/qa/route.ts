@@ -1,5 +1,6 @@
 import { db } from "@/db";
 import { historyItems } from "@/db/schema";
+import { encryptField } from "@/lib/crypto";
 import { explainTestResult } from "@/lib/engine/explain";
 import { resolveQuestion } from "@/lib/engine/qa-ladder";
 import { buildFactualResultSentence } from "@/lib/engine/templates";
@@ -14,6 +15,9 @@ import { z } from "zod";
 const jsonQaSchema = z.object({
   sessionId: z.string().min(1),
   text: z.string().optional(),
+  tests: z.array(z.any()).optional(),
+  ageBucket: z.any().optional(),
+  reportLabel: z.string().optional(),
 });
 
 export async function POST(req: Request) {
@@ -22,6 +26,9 @@ export async function POST(req: Request) {
     let userText: string | undefined = undefined;
     let audioBuffer: Buffer | null = null;
     let audioMimeType: "audio/webm" | "audio/wav" = "audio/webm";
+    let clientTests: any[] | undefined = undefined;
+    let clientAgeBucket: any = undefined;
+    let clientReportLabel: string | undefined = undefined;
 
     const contentType = req.headers.get("content-type") || "";
 
@@ -30,12 +37,23 @@ export async function POST(req: Request) {
       const parsed = jsonQaSchema.parse(json);
       sessionId = parsed.sessionId;
       userText = parsed.text;
+      clientTests = parsed.tests;
+      clientAgeBucket = parsed.ageBucket;
+      clientReportLabel = parsed.reportLabel;
     } else {
       const formData = await req.formData();
       sessionId = (formData.get("sessionId") as string) || "";
       userText = (formData.get("text") as string) || undefined;
-      const audioFile = formData.get("audio") as File | null;
+      const testsStr = formData.get("tests") as string | null;
+      if (testsStr) {
+        try {
+          clientTests = JSON.parse(testsStr);
+        } catch {}
+      }
+      clientAgeBucket = formData.get("ageBucket") as string | null;
+      clientReportLabel = (formData.get("reportLabel") as string) || undefined;
 
+      const audioFile = formData.get("audio") as File | null;
       if (audioFile) {
         const arrayBuf = await audioFile.arrayBuffer();
         audioBuffer = Buffer.from(arrayBuf);
@@ -49,8 +67,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Missing sessionId" }, { status: 400 });
     }
 
-    // 1. Retrieve Active In-Memory Session
-    const session = sessionStore.getSession(sessionId);
+    // 1. Retrieve Active In-Memory Session (Serverless resilient fallback)
+    let session = sessionStore.getSession(sessionId);
+    if (!session && clientTests && Array.isArray(clientTests) && clientTests.length > 0) {
+      session = sessionStore.createSession({
+        sessionId,
+        userId: "anonymous",
+        ageBucket: clientAgeBucket || "31-45",
+        reportLabel: clientReportLabel || "Medical Lab Report",
+        tests: clientTests,
+        unparsedRows: [],
+        scannedPages: [],
+        briefingSentences: [],
+      });
+    }
+
     if (!session) {
       return NextResponse.json(
         { error: "Session expired or not found. Please upload your report again." },
@@ -142,8 +173,8 @@ export async function POST(req: Request) {
         reportSessionId: sessionId,
         userId: session.userId,
         kind: "QA",
-        userQuestionText: transcript,
-        spokenText,
+        userQuestionText: encryptField(transcript),
+        spokenText: encryptField(spokenText) || spokenText,
         citationsJson: JSON.stringify(citations),
         verified: verifyRes.verified,
         createdAt: new Date(),

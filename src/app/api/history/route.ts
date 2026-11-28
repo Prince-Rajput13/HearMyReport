@@ -1,6 +1,7 @@
 import { db } from "@/db";
 import { historyItems, reportSessions } from "@/db/schema";
 import { auth } from "@/lib/auth";
+import { decryptField } from "@/lib/crypto";
 import { asc, desc, eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
@@ -46,8 +47,8 @@ export async function GET() {
           return {
             id: h.id,
             kind: h.kind,
-            userQuestionText: h.userQuestionText,
-            spokenText: h.spokenText,
+            userQuestionText: decryptField(h.userQuestionText),
+            spokenText: decryptField(h.spokenText) || h.spokenText,
             citations: parsedCitations,
             verified: h.verified,
             createdAt: h.createdAt,

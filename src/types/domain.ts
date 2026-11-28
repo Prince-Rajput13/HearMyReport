@@ -44,6 +44,13 @@ export interface TestResult {
   pageNumber: number;
   ageSensitive: boolean;
   ageStraddleNote?: string;
+  bbox?: {
+    page: number;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  };
 }
 
 export interface UnparsedRow {

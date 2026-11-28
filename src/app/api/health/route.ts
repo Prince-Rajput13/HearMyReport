@@ -22,7 +22,7 @@ export async function GET() {
 
   return NextResponse.json({
     status: "ok",
-    app: "ReportVoice",
+    app: "HearMyReport",
     version: "1.0.0",
     database: dbConnected,
     geminiConfigured,

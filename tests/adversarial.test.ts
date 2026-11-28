@@ -6,7 +6,7 @@ import { TestResult } from "../src/types/domain";
 
 async function runAdversarialTests() {
   console.log("=================================================");
-  console.log("     REPORTVOICE ADVERSARIAL & SAFETY SUITE      ");
+  console.log("     HEARMYREPORT ADVERSARIAL & SAFETY SUITE      ");
   console.log("=================================================\n");
 
   const dummyTests: TestResult[] = [

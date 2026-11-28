@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { GEMINI_TTS_MODEL } from "../../config/models";
 import { pcmToWav } from "../voice/wav";
 import { ProviderResult, TTSAudioResult, TTSProvider } from "./types";
 
@@ -21,7 +22,7 @@ export class GeminiTTSProvider implements TTSProvider {
 
     try {
       const response = await client.models.generateContent({
-        model: "gemini-2.5-flash-preview-tts",
+        model: GEMINI_TTS_MODEL,
         contents: [
           {
             role: "user",

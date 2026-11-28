@@ -244,17 +244,28 @@ export class DefaultPDFExtractor implements PDFExtractor {
           const { canonicalName, ageSensitive } = resolveCanonicalTest(testName);
           const parsedRange = parseReferenceRange(rawRange);
 
+          const minX = row.items.length > 0 ? Math.min(...row.items.map((it) => it.x)) : 0;
+          const maxX = row.items.length > 0 ? Math.max(...row.items.map((it) => it.x + it.width)) : 600;
+          const minY = row.items.length > 0 ? Math.min(...row.items.map((it) => it.y)) : row.y;
+          const maxY = row.items.length > 0 ? Math.max(...row.items.map((it) => it.y + it.height)) : row.y + 12;
+
           pendingTestResult = {
             name: testName,
             canonicalName,
             value: isNum ? numVal : rawResult,
             numericValue: isNum ? numVal : null,
-            unit: unit || "",
+            unit,
             referenceRangeText: rawRange,
-            parsedRange,
-            flagFromReport: rawFlag || null,
-            pageNumber: pageNum,
+            flagFromReport: rawFlag.length > 0 ? rawFlag : null,
             ageSensitive,
+            pageNumber: pageNum,
+            bbox: {
+              page: pageNum,
+              x: minX,
+              y: minY,
+              width: maxX - minX,
+              height: maxY - minY,
+            },
           };
 
           // If the range might be multi-line (e.g. age banded), check next line
@@ -312,7 +323,8 @@ function finalizeTest(
       candidate.numericValue,
       parsedRange,
       status,
-      candidate.flagFromReport
+      candidate.flagFromReport,
+      candidate.canonicalName || candidate.name
     );
   }
 
@@ -330,5 +342,6 @@ function finalizeTest(
     pageNumber: pageNum,
     ageSensitive: candidate.ageSensitive ?? false,
     ageStraddleNote,
+    bbox: candidate.bbox,
   });
 }

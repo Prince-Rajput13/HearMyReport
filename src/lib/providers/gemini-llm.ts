@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { GEMINI_LLM_MODEL } from "../../config/models";
 import { ExplainOutput, ExplainPromptInput, LLMProvider, ProviderResult } from "./types";
 
 export class GeminiLLMProvider implements LLMProvider {
@@ -44,7 +45,7 @@ ${retryReason ? `PREVIOUS ATTEMPT REJECTED FOR REASON: ${retryReason}. Please fi
 
     try {
       const response = await client.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: GEMINI_LLM_MODEL,
         contents: [
           { role: "user", parts: [{ text: `${systemInstruction}\n\n${userPrompt}` }] },
         ],

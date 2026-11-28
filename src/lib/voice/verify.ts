@@ -1,17 +1,122 @@
 import * as crypto from "crypto";
 import { TestResult } from "../../types/domain";
 import { sttProvider, ttsProvider } from "../providers";
+import { applyLexiconRespellings, recordWinningRespelling } from "./lexicon";
 import { normalizeForSpeech } from "./normalizer";
+import { normalizeSpokenNumbers } from "./number-parser";
 
-// In-memory verified WAV clip cache: SHA-256 -> Buffer
-export const clipCache = new Map<string, Buffer>();
+// Cache size limits
+export const GLOBAL_LRU_MAX_BYTES = 25 * 1024 * 1024; // 25 MB
+export const SESSION_MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 
-export function getCachedClip(clipId: string): Buffer | undefined {
-  return clipCache.get(clipId);
+interface CacheEntry {
+  buffer: Buffer;
+  size: number;
+  sessionId?: string;
+  lastUsed: number;
 }
 
-export function setCachedClip(clipId: string, buffer: Buffer): void {
-  clipCache.set(clipId, buffer);
+// Global LRU cache
+export const globalAudioCache = new Map<string, CacheEntry>();
+let totalGlobalBytes = 0;
+
+// Shared generic clip cache for fixed non-PII clips (never evicted by session cap)
+export const sharedGenericClips = new Map<string, Buffer>();
+
+// Canonical non-PII generic phrases that can be shared across all users
+const GENERIC_NON_PII_PHRASES = [
+  "i explain what your report says. i am not a doctor.",
+  "please discuss this with your doctor.",
+  "i can't assess that, please ask your doctor.",
+  "i cannot assess that, please ask your doctor.",
+  "consult your physician or qualified healthcare provider.",
+  "this briefing explains what your laboratory report states.",
+  "call emergency services immediately at 112.",
+];
+
+function isGenericNonPii(text: string): boolean {
+  const lower = text.toLowerCase().trim();
+  return GENERIC_NON_PII_PHRASES.some((phrase) => lower.includes(phrase));
+}
+
+export function getCachedClip(clipId: string): Buffer | undefined {
+  // Check shared generic cache first
+  const shared = sharedGenericClips.get(clipId);
+  if (shared) return shared;
+
+  const entry = globalAudioCache.get(clipId);
+  if (entry) {
+    entry.lastUsed = Date.now();
+    return entry.buffer;
+  }
+  return undefined;
+}
+
+export function setCachedClip(clipId: string, buffer: Buffer, text?: string, sessionId?: string): void {
+  const size = buffer.byteLength;
+
+  // If fixed non-PII sentence, store in shared generic cache
+  if (text && isGenericNonPii(text)) {
+    sharedGenericClips.set(clipId, buffer);
+    return;
+  }
+
+  // Enforce per-session cap (5 MB)
+  if (sessionId) {
+    let sessionBytes = 0;
+    const sessionKeys: { key: string; lastUsed: number; size: number }[] = [];
+
+    for (const [key, entry] of globalAudioCache.entries()) {
+      if (entry.sessionId === sessionId) {
+        sessionBytes += entry.size;
+        sessionKeys.push({ key, lastUsed: entry.lastUsed, size: entry.size });
+      }
+    }
+
+    if (sessionBytes + size > SESSION_MAX_BYTES) {
+      sessionKeys.sort((a, b) => a.lastUsed - b.lastUsed);
+      while (sessionBytes + size > SESSION_MAX_BYTES && sessionKeys.length > 0) {
+        const oldest = sessionKeys.shift()!;
+        globalAudioCache.delete(oldest.key);
+        totalGlobalBytes -= oldest.size;
+        sessionBytes -= oldest.size;
+      }
+    }
+  }
+
+  // Enforce global cap (25 MB)
+  while (totalGlobalBytes + size > GLOBAL_LRU_MAX_BYTES && globalAudioCache.size > 0) {
+    let oldestKey: string | null = null;
+    let oldestTime = Infinity;
+    for (const [key, entry] of globalAudioCache.entries()) {
+      if (entry.lastUsed < oldestTime) {
+        oldestTime = entry.lastUsed;
+        oldestKey = key;
+      }
+    }
+    if (oldestKey) {
+      const removed = globalAudioCache.get(oldestKey);
+      if (removed) {
+        totalGlobalBytes -= removed.size;
+        globalAudioCache.delete(oldestKey);
+      }
+    } else {
+      break;
+    }
+  }
+
+  const existing = globalAudioCache.get(clipId);
+  if (existing) {
+    totalGlobalBytes -= existing.size;
+  }
+
+  globalAudioCache.set(clipId, {
+    buffer,
+    size,
+    sessionId,
+    lastUsed: Date.now(),
+  });
+  totalGlobalBytes += size;
 }
 
 export function computeClipId(text: string): string {
@@ -19,23 +124,47 @@ export function computeClipId(text: string): string {
   return crypto.createHash("sha256").update(normalized).digest("hex");
 }
 
+export function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
  * 1. Per-claim factual text check.
  * Verifies that the spoken sentence accurately reflects the TestResult object.
  */
-export function verifyClaimText(text: string, test: TestResult): { valid: boolean; errors: string[] } {
+export function verifyClaimText(
+  text: string,
+  test: TestResult,
+  otherTests?: TestResult[]
+): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
-
-  // Check value presence
+  const textLower = text.toLowerCase();
   const valStr = String(test.value).toLowerCase();
-  if (!text.toLowerCase().includes(valStr)) {
+
+  // Check value presence with word boundaries
+  const valRegex = new RegExp(`\\b${escapeRegExp(valStr)}\\b`, "i");
+  if (!valRegex.test(textLower)) {
     errors.push(`Claim text does not contain exact test value "${test.value}".`);
   }
 
+  // Check swapped value from other tests
+  if (otherTests && otherTests.length > 0) {
+    for (const other of otherTests) {
+      if (other.name !== test.name && String(other.value) !== String(test.value)) {
+        const otherValStr = String(other.value).toLowerCase();
+        const otherValRegex = new RegExp(`\\b${escapeRegExp(otherValStr)}\\b`, "i");
+        // If other value is in text and this test's value is missing
+        if (otherValRegex.test(textLower) && !valRegex.test(textLower)) {
+          errors.push(`Claim text contains swapped value "${other.value}" from test "${other.name}".`);
+        }
+      }
+    }
+  }
+
   // Check status presence for abnormal results
-  if (test.status === "HIGH" && !text.toLowerCase().includes("high")) {
+  if (test.status === "HIGH" && !textLower.includes("high")) {
     errors.push(`Claim text for HIGH test does not mention "high".`);
-  } else if (test.status === "LOW" && !text.toLowerCase().includes("low")) {
+  } else if (test.status === "LOW" && !textLower.includes("low")) {
     errors.push(`Claim text for LOW test does not mention "low".`);
   }
 
@@ -43,6 +172,115 @@ export function verifyClaimText(text: string, test: TestResult): { valid: boolea
     valid: errors.length === 0,
     errors,
   };
+}
+
+export interface TranscriptVerificationResult {
+  passed: boolean;
+  reason?: string;
+  isNumericMismatch?: boolean;
+  isMedicalTermMismatch?: boolean;
+  missingMedicalTerms?: string[];
+}
+
+/**
+ * Strict Verification of Spoken Audio Transcript against Original Claim Truth.
+ * Evaluates:
+ * 1. Exact numeric accuracy (rejects wrong numbers e.g. 7.1 vs 7.4, dropped digits e.g. 14 vs 142)
+ * 2. Exact polarity match (rejects LOW vs HIGH inversion)
+ * 3. Value swap between two tests
+ * 4. Medical terminology detection
+ */
+export function verifyTranscriptMatch(
+  rawTranscript: string,
+  originalText: string,
+  test?: TestResult,
+  otherTests?: TestResult[]
+): TranscriptVerificationResult {
+  const normTranscript = normalizeSpokenNumbers(rawTranscript.toLowerCase());
+  const normOriginal = normalizeSpokenNumbers(originalText.toLowerCase());
+
+  // 1. Numeric Match: Extract all numbers from original text
+  const originalNumbers = normOriginal.match(/\b\d+(\.\d+)?\b/g) || [];
+  for (const num of originalNumbers) {
+    const numRegex = new RegExp(`\\b${escapeRegExp(num)}\\b`);
+    if (!numRegex.test(normTranscript)) {
+      return {
+        passed: false,
+        reason: `Digit mismatch: expected "${num}" in transcript but got "${rawTranscript}"`,
+        isNumericMismatch: true,
+      };
+    }
+  }
+
+  // 2. Test-specific value and polarity checks
+  if (test) {
+    const expectedValStr = String(test.value);
+    const expectedValRegex = new RegExp(`\\b${escapeRegExp(expectedValStr)}\\b`);
+
+    if (!expectedValRegex.test(normTranscript)) {
+      return {
+        passed: false,
+        reason: `Value mismatch: expected test value "${expectedValStr}" in transcript`,
+        isNumericMismatch: true,
+      };
+    }
+
+    // Value swap detection against other tests
+    if (otherTests && otherTests.length > 0) {
+      for (const other of otherTests) {
+        if (other.name !== test.name && String(other.value) !== expectedValStr) {
+          const otherValStr = String(other.value);
+          const otherValRegex = new RegExp(`\\b${escapeRegExp(otherValStr)}\\b`);
+          // If transcript contains other test's value and does NOT contain expected value
+          if (otherValRegex.test(normTranscript) && !expectedValRegex.test(normTranscript)) {
+            return {
+              passed: false,
+              reason: `Swapped value: found other test value "${otherValStr}" in transcript`,
+              isNumericMismatch: true,
+            };
+          }
+        }
+      }
+    }
+
+    // Polarity check
+    if (test.status === "HIGH") {
+      if (/\blow\b|\blower\b|\bbelow\b|\breduced\b|\bdecreased?\b/i.test(normTranscript)) {
+        return {
+          passed: false,
+          reason: "Polarity inversion: found 'low' in speech for HIGH test",
+        };
+      }
+    } else if (test.status === "LOW") {
+      if (/\bhigh\b|\bhigher\b|\babove\b|\belevated\b|\bincreased?\b/i.test(normTranscript)) {
+        return {
+          passed: false,
+          reason: "Polarity inversion: found 'high' in speech for LOW test",
+        };
+      }
+    }
+
+    // 3. Medical term check
+    const testWords = test.name.toLowerCase().split(/\s+/).filter((w) => w.length > 3);
+    const missingWords: string[] = [];
+    for (const w of testWords) {
+      const cleanW = w.replace(/[^a-z0-9]/g, "");
+      if (cleanW.length > 3 && !normTranscript.includes(cleanW)) {
+        missingWords.push(w);
+      }
+    }
+
+    if (missingWords.length > 0) {
+      return {
+        passed: false,
+        reason: `Medical term mismatch: "${missingWords.join(", ")}" not recognized in transcript`,
+        isMedicalTermMismatch: true,
+        missingMedicalTerms: missingWords,
+      };
+    }
+  }
+
+  return { passed: true };
 }
 
 export interface RoundTripVerifyResult {
@@ -57,13 +295,15 @@ export interface RoundTripVerifyResult {
  */
 export async function verifyAudioRoundTrip(
   text: string,
-  test?: TestResult
+  test?: TestResult,
+  sessionId?: string,
+  otherTests?: TestResult[]
 ): Promise<RoundTripVerifyResult> {
   const normalizedText = normalizeForSpeech(text);
   const clipId = computeClipId(normalizedText);
 
   // Check memory cache
-  const cached = clipCache.get(clipId);
+  const cached = getCachedClip(clipId);
   if (cached) {
     return {
       verified: true,
@@ -82,7 +322,7 @@ export async function verifyAudioRoundTrip(
     };
   }
 
-  // Attempt 1
+  // Attempt 1: Standard synthesis
   let synthRes = await ttsProvider.synthesize(normalizedText);
   if (!synthRes.ok || !synthRes.data) {
     return {
@@ -91,9 +331,9 @@ export async function verifyAudioRoundTrip(
     };
   }
 
-  let verifyCheck = await checkAudioTranscript(synthRes.data.audioBuffer, text, test);
+  let verifyCheck = await checkAudioTranscript(synthRes.data.audioBuffer, text, test, otherTests);
   if (verifyCheck.passed) {
-    clipCache.set(clipId, synthRes.data.audioBuffer);
+    setCachedClip(clipId, synthRes.data.audioBuffer, text, sessionId);
     return {
       verified: true,
       clipId,
@@ -101,22 +341,48 @@ export async function verifyAudioRoundTrip(
     };
   }
 
-  // Retry ONCE with digit-by-digit expanded phrasing if numeric mismatch occurred
-  const digitExpandedText = expandDigitsForSpeech(normalizedText);
-  synthRes = await ttsProvider.synthesize(digitExpandedText);
-  if (synthRes.ok && synthRes.data) {
-    verifyCheck = await checkAudioTranscript(synthRes.data.audioBuffer, text, test);
-    if (verifyCheck.passed) {
-      clipCache.set(clipId, synthRes.data.audioBuffer);
-      return {
-        verified: true,
-        clipId,
-        audioBuffer: synthRes.data.audioBuffer,
-      };
+  // Retry logic:
+  // If numeric mismatch: retry with digit-by-digit expanded phrasing
+  if (verifyCheck.isNumericMismatch) {
+    const digitExpandedText = expandDigitsForSpeech(normalizedText);
+    synthRes = await ttsProvider.synthesize(digitExpandedText);
+    if (synthRes.ok && synthRes.data) {
+      verifyCheck = await checkAudioTranscript(synthRes.data.audioBuffer, text, test, otherTests);
+      if (verifyCheck.passed) {
+        setCachedClip(clipId, synthRes.data.audioBuffer, text, sessionId);
+        return {
+          verified: true,
+          clipId,
+          audioBuffer: synthRes.data.audioBuffer,
+        };
+      }
     }
   }
 
-  // On second failure, do NOT play audio
+  // If medical term mismatch: retry once using phonetic respelling from lexicon
+  if (verifyCheck.isMedicalTermMismatch) {
+    const { respelledText, appliedTerms } = applyLexiconRespellings(normalizedText);
+    if (appliedTerms.length > 0) {
+      synthRes = await ttsProvider.synthesize(respelledText);
+      if (synthRes.ok && synthRes.data) {
+        verifyCheck = await checkAudioTranscript(synthRes.data.audioBuffer, text, test, otherTests);
+        if (verifyCheck.passed) {
+          // Record winning respelling in cache
+          for (const term of appliedTerms) {
+            recordWinningRespelling(term, respelledText);
+          }
+          setCachedClip(clipId, synthRes.data.audioBuffer, text, sessionId);
+          return {
+            verified: true,
+            clipId,
+            audioBuffer: synthRes.data.audioBuffer,
+          };
+        }
+      }
+    }
+  }
+
+  // On failure, do NOT play audio
   return {
     verified: false,
     reason: "Audio unverified — read on screen",
@@ -126,90 +392,51 @@ export async function verifyAudioRoundTrip(
 async function checkAudioTranscript(
   audioBuffer: Buffer,
   originalText: string,
-  test?: TestResult
-): Promise<{ passed: boolean; reason?: string }> {
+  test?: TestResult,
+  otherTests?: TestResult[]
+): Promise<TranscriptVerificationResult> {
   const hints = test ? [test.name, String(test.value), test.unit] : [];
-  const sttRes = await sttProvider.transcribe(audioBuffer, "audio/wav", hints);
+  // Use verbatim STT mode for clinical round-trip verification
+  const sttRes = await sttProvider.transcribe(audioBuffer, "audio/wav", hints, true);
 
   if (!sttRes.ok || !sttRes.data) {
     return { passed: false, reason: "STT transcription failed" };
   }
 
-  const transcript = sttRes.data.transcript.toLowerCase();
-
-  // 1. Assert 100% digit-by-digit match for numbers in original text
-  const originalDigits = originalText.match(/\b\d+(\.\d+)?\b/g) || [];
-  for (const digit of originalDigits) {
-    if (!transcript.includes(digit)) {
-      // Check if spelled out (e.g. 6.6 -> six point six)
-      const spelled = spellOutNumber(digit);
-      if (!transcript.includes(spelled)) {
-        return { passed: false, reason: `Digit mismatch: "${digit}" missing in speech transcript` };
-      }
-    }
-  }
-
-  // 2. Exact polarity match
-  if (test) {
-    if (test.status === "HIGH" && transcript.includes("low")) {
-      return { passed: false, reason: "Polarity inversion: found 'low' in speech for HIGH test" };
-    }
-    if (test.status === "LOW" && transcript.includes("high")) {
-      return { passed: false, reason: "Polarity inversion: found 'high' in speech for LOW test" };
-    }
-  }
-
-  return { passed: true };
+  return verifyTranscriptMatch(sttRes.data.transcript, originalText, test, otherTests);
 }
 
 function expandDigitsForSpeech(text: string): string {
   return text.replace(/\b(\d+)\.(\d+)\b/g, "$1 point $2");
 }
 
-function spellOutNumber(numStr: string): string {
-  const wordMap: Record<string, string> = {
-    "0": "zero",
-    "1": "one",
-    "2": "two",
-    "3": "three",
-    "4": "four",
-    "5": "five",
-    "6": "six",
-    "7": "seven",
-    "8": "eight",
-    "9": "nine",
-    ".": "point",
-  };
-  return numStr
-    .split("")
-    .map((c) => wordMap[c] || c)
-    .join(" ");
-}
-
 /**
- * 3. Parallel verification pool (concurrency = 4)
+ * 3. Parallel verification pool
  */
-export async function verifyBatchSentences<T extends { text: string; testResultRef?: TestResult; verified: boolean; clipId?: string }>(
-  items: T[],
-  concurrency = 4
-): Promise<T[]> {
+export async function verifyBatchSentences<
+  T extends { text: string; testResultRef?: TestResult; verified: boolean; clipId?: string }
+>(items: T[], concurrency = 4, sessionId?: string): Promise<T[]> {
   const results: T[] = [...items];
   const queue = items.map((item, index) => ({ item, index }));
 
   async function worker() {
     while (queue.length > 0) {
-      const entry = queue.shift();
-      if (!entry) break;
-      const { item, index } = entry;
+      const current = queue.shift();
+      if (!current) break;
 
+      const { item, index } = current;
       try {
-        const verifyRes = await verifyAudioRoundTrip(item.text, item.testResultRef);
+        const verifyRes = await verifyAudioRoundTrip(
+          item.text,
+          item.testResultRef,
+          sessionId
+        );
         results[index] = {
           ...item,
           verified: verifyRes.verified,
           clipId: verifyRes.clipId,
         };
-      } catch (err) {
+      } catch {
         results[index] = {
           ...item,
           verified: false,
@@ -220,5 +447,6 @@ export async function verifyBatchSentences<T extends { text: string; testResultR
 
   const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker());
   await Promise.all(workers);
+
   return results;
 }
