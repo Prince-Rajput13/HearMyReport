@@ -232,6 +232,26 @@ export default function ReportPage() {
                 Change age group
               </Link>
             </div>
+
+            {/* Upload another PDF action */}
+            <div className="pt-4 border-t border-line space-y-2">
+              <label className="w-full py-2.5 px-3 rounded-control bg-cream hover:bg-line/40 text-ink text-xs font-bold border border-line flex items-center justify-center gap-1.5 cursor-pointer transition-colors text-center">
+                <UploadCloud className="w-4 h-4 text-ink-muted" />
+                <span>Upload another report</span>
+                <input
+                  type="file"
+                  accept="application/pdf"
+                  onChange={handleFileUpload}
+                  disabled={demoLoading}
+                  className="hidden"
+                />
+              </label>
+              {demoLoading && (
+                <p className="text-xs text-ink-muted text-center animate-pulse">
+                  Analyzing report...
+                </p>
+              )}
+            </div>
           </aside>
 
           {/* Main Reading Column (about 65 characters wide) */}

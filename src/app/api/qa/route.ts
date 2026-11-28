@@ -1,5 +1,6 @@
 import { db } from "@/db";
-import { historyItems } from "@/db/schema";
+import { ensureDemoUser } from "@/db/ensure-demo-user";
+import { historyItems, reportSessions } from "@/db/schema";
 import { encryptField } from "@/lib/crypto";
 import { explainTestResult } from "@/lib/engine/explain";
 import { resolveQuestion } from "@/lib/engine/qa-ladder";
@@ -9,6 +10,7 @@ import { sessionStore } from "@/lib/session-store";
 import { verifyAudioRoundTrip } from "@/lib/voice/verify";
 import { Citation, QAResponse } from "@/types/domain";
 import * as crypto from "crypto";
+import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -168,6 +170,29 @@ export async function POST(req: Request) {
 
     // 5. Persist History Item in Drizzle
     try {
+      if (session.userId === "demo-user") {
+        await ensureDemoUser();
+      }
+
+      // Ensure reportSession exists before inserting historyItem
+      const existingSession = await db
+        .select({ id: reportSessions.id })
+        .from(reportSessions)
+        .where(eq(reportSessions.id, sessionId))
+        .limit(1);
+
+      if (existingSession.length === 0) {
+        await db
+          .insert(reportSessions)
+          .values({
+            id: sessionId,
+            userId: session.userId || "demo-user",
+            reportLabel: session.reportLabel || "Lab Report",
+            createdAt: new Date(),
+          })
+          .onConflictDoNothing();
+      }
+
       await db.insert(historyItems).values({
         id: crypto.randomUUID(),
         reportSessionId: sessionId,

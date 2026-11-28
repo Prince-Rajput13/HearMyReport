@@ -51,7 +51,14 @@ export default function LoginPage() {
         });
 
         if (res.error) {
-          setErrorMsg(res.error.message || "Invalid credentials.");
+          const msg = res.error.message || "";
+          if (msg.toLowerCase().includes("user not found") || msg.toLowerCase().includes("invalid")) {
+            setErrorMsg(
+              "No account found with this email. If this is your first time, please click 'Create account' to register."
+            );
+          } else {
+            setErrorMsg(msg || "Invalid credentials.");
+          }
           setLoading(false);
           return;
         }
@@ -143,23 +150,67 @@ export default function LoginPage() {
 
           {/* Right: Auth Card */}
           <div className="bg-paper rounded-panel p-6 sm:p-8 border border-line">
+            {/* Segmented Auth Mode Switch */}
+            <div className="grid grid-cols-2 p-1 bg-cream rounded-control border border-line mb-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRegister(false);
+                  setErrorMsg(null);
+                }}
+                className={`py-2 text-xs font-bold rounded-control transition-colors cursor-pointer ${
+                  !isRegister
+                    ? "bg-paper text-ink border border-line"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsRegister(true);
+                  setErrorMsg(null);
+                }}
+                className={`py-2 text-xs font-bold rounded-control transition-colors cursor-pointer ${
+                  isRegister
+                    ? "bg-paper text-ink border border-line"
+                    : "text-ink-muted hover:text-ink"
+                }`}
+              >
+                Create account
+              </button>
+            </div>
+
             <div className="mb-6">
               <h2 className="font-serif text-2xl font-bold text-ink">
-                {isRegister ? "Create an account" : "Sign in"}
+                {isRegister ? "Create an account" : "Sign in to your account"}
               </h2>
               <p className="text-sm text-ink-muted mt-1">
                 {isRegister
-                  ? "Save your age group and keep a private record of your briefings."
-                  : "Sign in to access your reports, voice briefings, and question history."}
+                  ? "First time? Enter your email and choose a password (min 6 characters) to register."
+                  : "Sign in with your email to access your reports, voice briefings, and question history."}
               </p>
             </div>
 
             {errorMsg && (
               <div
                 role="alert"
-                className="p-3 mb-5 rounded-control bg-rose-tint border border-rose text-rose text-sm font-medium"
+                className="p-3 mb-5 rounded-control bg-rose-tint border border-rose text-rose text-sm font-medium space-y-2"
               >
-                {errorMsg}
+                <p>{errorMsg}</p>
+                {!isRegister && errorMsg.includes("Create account") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsRegister(true);
+                      setErrorMsg(null);
+                    }}
+                    className="text-xs font-bold text-teal underline hover:opacity-90 block cursor-pointer"
+                  >
+                    Click here to create account with this email →
+                  </button>
+                )}
               </div>
             )}
 

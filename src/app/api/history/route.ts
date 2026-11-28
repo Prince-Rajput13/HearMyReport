@@ -1,4 +1,5 @@
 import { db } from "@/db";
+import { ensureDemoUser } from "@/db/ensure-demo-user";
 import { historyItems, reportSessions } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { decryptField } from "@/lib/crypto";
@@ -18,6 +19,10 @@ export async function GET() {
       }
     } catch (e) {
       // Demo user fallback
+    }
+
+    if (userId === "demo-user") {
+      await ensureDemoUser();
     }
 
     // Query past report sessions

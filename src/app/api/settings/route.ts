@@ -1,4 +1,5 @@
 import { db } from "@/db";
+import { ensureDemoUser } from "@/db/ensure-demo-user";
 import { associates, user } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { decryptField, encryptField } from "@/lib/crypto";
@@ -92,6 +93,10 @@ export async function POST(req: Request) {
         userId = authSession.user.id;
       }
     } catch (e) {}
+
+    if (userId === "demo-user") {
+      await ensureDemoUser();
+    }
 
     // 1. Update Age Bucket on user record in DB if present
     if (payload.ageBucket) {

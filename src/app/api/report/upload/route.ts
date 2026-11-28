@@ -1,4 +1,5 @@
 import { db } from "@/db";
+import { ensureDemoUser } from "@/db/ensure-demo-user";
 import { historyItems, reportSessions } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { encryptField } from "@/lib/crypto";
@@ -184,6 +185,9 @@ export async function POST(req: Request) {
 
     // 7. Persist Minimal Report Session in Drizzle (No PII or test rows)
     try {
+      if (userId === "demo-user") {
+        await ensureDemoUser();
+      }
       await db.insert(reportSessions).values({
         id: sessionId,
         userId,
