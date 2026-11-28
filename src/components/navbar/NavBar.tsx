@@ -2,7 +2,7 @@
 
 import { signOut, useSession } from "@/lib/auth-client";
 import { useReportStore } from "@/store/useReportStore";
-import { HeartPulse, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import React, { useEffect, useState } from "react";
@@ -46,20 +46,34 @@ export function NavBar() {
 
   return (
     <header className="w-full bg-cream border-b border-line sticky top-0 z-40">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-        {/* Brand */}
-        <Link href="/report" className="flex items-center gap-2.5 group">
-          <div className="w-8 h-8 rounded-control bg-rose flex items-center justify-center text-cream">
-            <HeartPulse className="w-4 h-4" />
-          </div>
+      <div className="max-w-[1060px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+        {/* Brand: wordmark "HearMyReport" with a small SVG waveform glyph */}
+        <Link href="/report" className="flex items-center gap-2 group focus-visible:outline-teal">
+          <svg
+            className="w-5 h-5 text-rose shrink-0"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M2 12h2" />
+            <path d="M6 8v8" />
+            <path d="M10 4v16" />
+            <path d="M14 7v10" />
+            <path d="M18 10v4" />
+            <path d="M22 12h-2" />
+          </svg>
           <div className="flex items-center gap-2">
-            <span className="font-serif font-bold text-xl text-ink">
+            <span className="font-serif font-bold text-xl text-ink tracking-tight">
               HearMyReport
             </span>
             {isDemoActive && (
               <span
-                title="Speech uses your browser's voice. Connect a speech key for verified audio."
-                className="text-xs font-medium px-2 py-0.5 rounded-control bg-paper text-ink-muted border border-line cursor-help"
+                title="Speech uses browser synthesized voice."
+                className="text-xs font-medium px-2 py-0.5 rounded-control bg-paper text-ink-muted border border-line"
               >
                 Demo mode
               </span>
@@ -80,7 +94,7 @@ export function NavBar() {
                   href={link.href}
                   className={`py-2 text-base font-medium transition-colors focus-visible:outline-teal ${
                     isActive
-                      ? "text-ink border-b-2 border-rose font-bold"
+                      ? "text-ink border-b-2 border-teal font-semibold"
                       : "text-ink-muted hover:text-ink"
                   }`}
                 >
@@ -94,7 +108,7 @@ export function NavBar() {
             <button
               type="button"
               onClick={handleSignOut}
-              className="text-sm font-medium text-ink-muted hover:text-ink flex items-center gap-1.5 py-1.5 px-2.5 rounded-control border border-line bg-paper hover:bg-cream transition-colors"
+              className="text-sm font-medium text-ink-muted hover:text-ink flex items-center gap-1.5 py-1.5 px-3 rounded-control border border-line bg-paper hover:bg-cream transition-colors focus-visible:outline-teal cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Sign out</span>

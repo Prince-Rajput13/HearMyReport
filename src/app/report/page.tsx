@@ -170,11 +170,11 @@ export default function ReportPage() {
     <div className="min-h-screen flex flex-col bg-cream text-ink pb-32">
       <NavBar />
 
-      <main className="flex-1 max-w-7xl mx-auto w-full px-4 sm:px-6 py-8">
+      <main className="flex-1 max-w-[1060px] mx-auto w-full px-4 sm:px-6 py-8">
         {/* Two-Column Desktop Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Main Reading Column (~68% / 65ch reading column) */}
-          <div className="lg:col-span-8 space-y-10 max-w-[68ch]">
+        <div className="flex flex-col lg:flex-row items-start justify-center gap-10">
+          {/* Main Reading Column (max about 680px) */}
+          <div className="w-full lg:max-w-[680px] space-y-10">
             {/* Spoken RAG Briefing */}
             <BriefingViewer />
 
@@ -182,12 +182,12 @@ export default function ReportPage() {
             <InlineQAChat />
           </div>
 
-          {/* Sticky Sidebar (~32%): Report Overview & Top 5 Priority Issues */}
-          <aside className="lg:col-span-4 lg:sticky lg:top-20 space-y-6">
+          {/* Sticky Sidebar (about 340px): Report Overview & Top 5 Priority Issues */}
+          <aside className="w-full lg:w-[340px] shrink-0 lg:sticky lg:top-20 space-y-6">
             <ReportSidebar />
 
             {/* Upload another PDF action */}
-            <div className="bg-paper rounded-panel border border-line p-5 space-y-3 shadow-sm">
+            <div className="bg-paper rounded-panel border border-line p-5 space-y-3">
               <div className="text-xs text-ink-muted flex items-center justify-between">
                 <span>Age bracket: <strong className="text-ink">{ageBucket} yrs</strong></span>
                 <Link href="/settings" className="text-teal hover:underline font-semibold">
@@ -195,7 +195,7 @@ export default function ReportPage() {
                 </Link>
               </div>
 
-              <label className="w-full py-2.5 px-3 rounded-control bg-cream hover:bg-line/40 text-ink text-xs font-bold border border-line flex items-center justify-center gap-1.5 cursor-pointer transition-colors text-center focus-within:outline-teal">
+              <label className="w-full py-2.5 px-3 rounded-control bg-cream hover:bg-line/40 text-ink text-xs font-semibold border border-line flex items-center justify-center gap-1.5 cursor-pointer transition-colors text-center focus-within:outline-teal">
                 <UploadCloud className="w-4 h-4 text-ink-muted" />
                 <span>Upload another report</span>
                 <input
