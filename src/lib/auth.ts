@@ -24,6 +24,22 @@ export const auth = betterAuth({
   }),
   secret: process.env.BETTER_AUTH_SECRET || "dev-fallback-secret-minimum-32-chars-long",
   baseURL: process.env.BETTER_AUTH_URL || "http://localhost:3000",
+  trustedOrigins: [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "https://34.100.211.242.sslip.io",
+    "http://34.100.211.242.sslip.io",
+    "https://*.sslip.io",
+    ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
+    ...(process.env.NEXT_PUBLIC_APP_URL ? [process.env.NEXT_PUBLIC_APP_URL] : []),
+  ],
+  rateLimit: {
+    window: 10,
+    max: 50,
+  },
+  advanced: {
+    trustedProxyHeaders: true,
+  },
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 6,

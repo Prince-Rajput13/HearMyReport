@@ -43,7 +43,7 @@ export default function LoginPage() {
         }
 
         setDemoMode(false);
-        router.push("/onboarding");
+        window.location.href = "/onboarding";
       } else {
         const res = await signIn.email({
           email,
@@ -64,7 +64,7 @@ export default function LoginPage() {
         }
 
         setDemoMode(false);
-        router.push("/report");
+        window.location.href = "/report";
       }
     } catch (err: any) {
       setErrorMsg(err.message || "Authentication error.");
