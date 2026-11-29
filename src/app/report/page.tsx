@@ -10,7 +10,6 @@ import { BriefingSkeleton } from "@/components/ui/Skeleton";
 import { useSession } from "@/lib/auth-client";
 import { useReportStore } from "@/store/useReportStore";
 import { FileText, Play, UploadCloud } from "lucide-react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 export default function ReportPage() {
@@ -122,7 +121,8 @@ export default function ReportPage() {
   }
 
   const hasLoadedReport =
-    Boolean(sessionId) && (briefingSentences.length > 0 || briefingParagraphs.length > 0 || tests.length > 0);
+    Boolean(sessionId) &&
+    (briefingSentences.length > 0 || briefingParagraphs.length > 0 || tests.length > 0);
 
   if (!hasLoadedReport) {
     return (
@@ -138,15 +138,15 @@ export default function ReportPage() {
             </div>
           ) : (
             <div className="bg-paper rounded-panel border border-line p-6 w-full space-y-6">
-              <div className="w-10 h-10 rounded-control bg-rose-tint text-rose flex items-center justify-center border border-rose-line">
+              <div className="w-10 h-10 rounded-control bg-teal-tint text-teal flex items-center justify-center border border-teal/30">
                 <FileText className="w-[18px] h-[18px]" strokeWidth={1.5} />
               </div>
 
               <div className="space-y-2">
-                <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
+                <h1 className="font-sans font-bold text-[30px] tracking-[-0.02em] text-ink leading-tight">
                   Report briefing
                 </h1>
-                <p className="text-[16px] text-ink-muted leading-relaxed">
+                <p className="text-[15px] text-ink-muted leading-[1.6]">
                   Load the sample diagnostic report or upload your pathology PDF to hear a calm,
                   verified spoken briefing of your results.
                 </p>
@@ -209,53 +209,13 @@ export default function ReportPage() {
             )}
           </div>
 
-          {/* Sticky Sidebar (340px) */}
-          <aside className="w-full lg:w-[340px] shrink-0 lg:sticky lg:top-20 space-y-6">
-            <ReportSidebar />
-
-            {/* Upload another PDF card */}
-            <div className="bg-paper rounded-panel border border-line p-6 space-y-4">
-              <div className="text-[15px] text-ink-muted flex items-center justify-between">
-                <span>
-                  Age bracket:{" "}
-                  <strong className="text-ink font-semibold font-num tabular-nums">
-                    {ageBucket} yrs
-                  </strong>
-                </span>
-                <Link href="/settings" className="text-rose hover:underline font-semibold text-[15px]">
-                  Change
-                </Link>
-              </div>
-
-              <label
-                className={`w-full h-10 px-4 rounded-control bg-paper hover:bg-rose-tint text-rose text-[15px] font-semibold border border-rose-line flex items-center justify-center gap-2 cursor-pointer transition-all duration-150 ${
-                  uploading ? "opacity-50 pointer-events-none" : ""
-                }`}
-              >
-                <UploadCloud className="w-[18px] h-[18px] text-rose" strokeWidth={1.5} />
-                <span>Upload another report</span>
-                <input
-                  type="file"
-                  accept="application/pdf"
-                  onChange={handleFileUpload}
-                  disabled={uploading}
-                  className="hidden"
-                />
-              </label>
-
-              {uploading && (
-                <div className="space-y-2 pt-1" role="status">
-                  <p className="text-[13px] text-ink-muted font-medium">
-                    Analyzing uploaded report...
-                  </p>
-                  <div className="h-2 w-full bg-line/60 rounded-control animate-pulse" />
-                </div>
-              )}
-
-              {errorMsg && (
-                <p className="text-[13px] text-rose font-semibold">{errorMsg}</p>
-              )}
-            </div>
+          {/* Sticky Patient-First Right Rail (Overview + Top 5 + Questions for Your Doctor) */}
+          <aside className="w-full lg:w-[340px] shrink-0 lg:sticky lg:top-20">
+            <ReportSidebar
+              onUploadFile={handleFileUpload}
+              uploading={uploading}
+              uploadError={errorMsg}
+            />
           </aside>
         </div>
       </main>

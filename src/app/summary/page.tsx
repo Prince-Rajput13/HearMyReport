@@ -88,10 +88,10 @@ export default function SummaryPage() {
               <SlidersHorizontal className="w-[18px] h-[18px]" strokeWidth={1.5} />
             </div>
             <div className="space-y-2">
-              <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
+              <h1 className="font-sans font-bold text-[30px] tracking-[-0.02em] text-ink leading-tight">
                 No active report loaded
               </h1>
-              <p className="text-[16px] text-ink-muted leading-relaxed">
+              <p className="text-[15px] text-ink-muted leading-relaxed">
                 Please load the sample report or upload your pathology PDF on the Briefing page first.
               </p>
             </div>
@@ -116,20 +116,20 @@ export default function SummaryPage() {
       <main className="flex-1 max-w-[720px] mx-auto w-full px-4 sm:px-6 py-8 space-y-8">
         {/* Page Title */}
         <header className="space-y-1 border-b border-line pb-4">
-          <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
+          <h1 className="font-sans font-bold text-[30px] tracking-[-0.02em] text-ink leading-tight">
             Summary
           </h1>
-          <p className="font-sans text-[15px] text-ink-muted">
+          <p className="font-sans text-[13px] text-ink-muted">
             Point-wise findings and full test table for {reportLabel || "diagnostic report"}.
           </p>
         </header>
 
         {/* 1. About this report */}
-        <section aria-labelledby="about-heading" className="space-y-3">
-          <h2 id="about-heading" className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink leading-tight">
+        <section aria-labelledby="about-heading" className="bg-paper rounded-panel border border-line p-6 space-y-3">
+          <h2 id="about-heading" className="font-sans font-semibold text-[19px] tracking-[-0.01em] text-ink leading-tight">
             About this report
           </h2>
-          <ul className="space-y-2 text-ink font-sans text-[18px] leading-[1.65] list-none">
+          <ul className="space-y-2 text-ink font-sans text-[15px] leading-[1.6] list-none">
             {summary.aboutBullets.map((bullet, idx) => (
               <li key={idx} className="flex items-start gap-2.5">
                 <span className="text-teal font-bold shrink-0 mt-0.5">•</span>
@@ -141,15 +141,15 @@ export default function SummaryPage() {
 
         {/* 2. High results */}
         {summary.highResults.length > 0 && (
-          <section aria-labelledby="high-heading" className="space-y-3">
-            <h2 id="high-heading" className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink leading-tight">
+          <section aria-labelledby="high-heading" className="bg-paper rounded-panel border border-line p-6 space-y-3">
+            <h2 id="high-heading" className="font-sans font-semibold text-[19px] tracking-[-0.01em] text-ink leading-tight">
               High results (<span className="font-num tabular-nums">{summary.highResults.length}</span>)
             </h2>
-            <ul className="space-y-2 text-ink font-sans text-[18px] leading-[1.65] list-none">
+            <ul className="space-y-2 text-ink font-sans text-[15px] leading-[1.6] list-none">
               {summary.highResults.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2.5">
                   <span className="text-rose font-bold shrink-0 mt-0.5">•</span>
-                  <span>{item.text}</span>
+                  <span className="font-num tabular-nums">{item.text}</span>
                 </li>
               ))}
             </ul>
@@ -158,15 +158,15 @@ export default function SummaryPage() {
 
         {/* 3. Low results */}
         {summary.lowResults.length > 0 && (
-          <section aria-labelledby="low-heading" className="space-y-3">
-            <h2 id="low-heading" className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink leading-tight">
+          <section aria-labelledby="low-heading" className="bg-paper rounded-panel border border-line p-6 space-y-3">
+            <h2 id="low-heading" className="font-sans font-semibold text-[19px] tracking-[-0.01em] text-ink leading-tight">
               Low results (<span className="font-num tabular-nums">{summary.lowResults.length}</span>)
             </h2>
-            <ul className="space-y-2 text-ink font-sans text-[18px] leading-[1.65] list-none">
+            <ul className="space-y-2 text-ink font-sans text-[15px] leading-[1.6] list-none">
               {summary.lowResults.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2.5">
                   <span className="text-rose font-bold shrink-0 mt-0.5">•</span>
-                  <span>{item.text}</span>
+                  <span className="font-num tabular-nums">{item.text}</span>
                 </li>
               ))}
             </ul>
@@ -175,11 +175,11 @@ export default function SummaryPage() {
 
         {/* 4. Other findings (qualitative) */}
         {summary.otherFindings.length > 0 && (
-          <section aria-labelledby="findings-heading" className="space-y-3">
-            <h2 id="findings-heading" className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink leading-tight">
+          <section aria-labelledby="findings-heading" className="bg-paper rounded-panel border border-line p-6 space-y-3">
+            <h2 id="findings-heading" className="font-sans font-semibold text-[19px] tracking-[-0.01em] text-ink leading-tight">
               Other findings (<span className="font-num tabular-nums">{summary.otherFindings.length}</span>)
             </h2>
-            <ul className="space-y-2 text-ink font-sans text-[18px] leading-[1.65] list-none">
+            <ul className="space-y-2 text-ink font-sans text-[15px] leading-[1.6] list-none">
               {summary.otherFindings.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2.5">
                   <span className="text-teal font-bold shrink-0 mt-0.5">•</span>
@@ -192,11 +192,11 @@ export default function SummaryPage() {
 
         {/* 5. Not included in this briefing */}
         {summary.couldntRead.length > 0 && (
-          <section aria-labelledby="not-included-summary-heading" className="space-y-3">
-            <h2 id="not-included-summary-heading" className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink leading-tight">
+          <section aria-labelledby="not-included-summary-heading" className="bg-paper rounded-panel border border-line p-6 space-y-3">
+            <h2 id="not-included-summary-heading" className="font-sans font-semibold text-[19px] tracking-[-0.01em] text-ink leading-tight">
               Not included in this briefing (<span className="font-num tabular-nums">{summary.couldntRead.length}</span>)
             </h2>
-            <ul className="space-y-2 text-ink font-sans text-[18px] leading-[1.65] list-none">
+            <ul className="space-y-2 text-ink font-sans text-[15px] leading-[1.6] list-none">
               {summary.couldntRead.map((text, idx) => (
                 <li key={idx} className="flex items-start gap-2.5">
                   <span className="text-rose font-bold shrink-0 mt-0.5">•</span>

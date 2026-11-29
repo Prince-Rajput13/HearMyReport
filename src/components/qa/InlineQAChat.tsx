@@ -473,14 +473,14 @@ export function InlineQAChat() {
                   </div>
                 </div>
 
-                {/* Assistant answer: reading text 18/1.65 in Instrument Sans */}
+                {/* Assistant answer: unified Plus Jakarta Sans 16px / 1.6 */}
                 <div className="space-y-2.5 max-w-[640px]">
                   {parseAnswerList(item.answer).length > 1 ? (
                     <ul className="space-y-2 list-none pl-4">
                       {parseAnswerList(item.answer).map((line, liIdx) => (
                         <li
                           key={liIdx}
-                          className="font-sans text-[18px] text-ink leading-[1.65] flex items-start gap-2.5"
+                          className="font-sans text-[16px] text-ink leading-[1.6] font-num tabular-nums flex items-start gap-2.5"
                         >
                           <span className="text-teal font-bold shrink-0 mt-0.5">•</span>
                           <span>{line}</span>
@@ -488,7 +488,7 @@ export function InlineQAChat() {
                       ))}
                     </ul>
                   ) : (
-                    <p className="font-sans text-[18px] text-ink leading-[1.65]">
+                    <p className="font-sans text-[16px] text-ink leading-[1.6] font-num tabular-nums">
                       {item.answer}
                     </p>
                   )}

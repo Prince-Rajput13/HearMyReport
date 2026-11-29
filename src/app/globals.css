@@ -1,30 +1,30 @@
 @import "tailwindcss";
 
 @theme {
-  --color-cream: #FBF4E8;
-  --color-paper: #FFFEFB;
+  --color-cream: #FAF4EC;
+  --color-paper: #FFFBF5;
   --color-ink: #2B1E26;
   --color-ink-muted: #6B5A62;
-  --color-line: #E9DDCB;
+  --color-line: #E8DCCD;
   --color-rose: #B8304E;
-  --color-rose-tint: #FBE9EC;
+  --color-rose-tint: #F8E3E7;
   --color-rose-wash: #FDF3F4;
   --color-rose-ink: #5A1F2E;
   --color-rose-line: #F0C8D0;
   --color-grey: #CFC3B2;
   --color-garnet: #7F1631;
   --color-teal: #1F6F6A;
-  --color-teal-tint: #E4F1EE;
+  --color-teal-tint: #E1EFED;
 
   --radius-control: 8px;
   --radius-panel: 12px;
 
-  --font-sans: var(--font-instrument-sans), "Instrument Sans", system-ui, -apple-system, sans-serif;
-  --font-serif: var(--font-instrument-serif), "Instrument Serif", Georgia, serif;
+  --font-sans: var(--font-jakarta), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-jakarta), "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
 }
 
 :root {
-  --background: #FBF4E8;
+  --background: #FAF4EC;
   --foreground: #2B1E26;
 }
 
@@ -37,21 +37,21 @@ body {
   background-color: var(--color-cream);
   color: var(--color-ink);
   font-family: var(--font-sans);
-  font-size: 16px;
+  font-size: 15px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Tabular lining numerals in sans-serif for values, counts, ranges, and tables */
+/* Tabular lining numerals in Plus Jakarta Sans for values, counts, ranges, and tables */
 .font-num, .font-tabular {
   font-family: var(--font-sans);
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-/* Accessible 2px rose-ink focus rings with 2px offset */
+/* Accessible 2px teal/rose focus rings with 2px offset */
 *:focus-visible {
-  outline: 2px solid var(--color-rose-ink);
+  outline: 2px solid var(--color-teal);
   outline-offset: 2px;
 }
 

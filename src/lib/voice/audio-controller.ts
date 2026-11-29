@@ -1,32 +1,54 @@
 /**
  * Single Non-Overlapping Web Audio Controller
- * Ensures all audio playback (Briefing paragraphs, Q&A, Replay, Fallback) goes through one shared AudioContext.
- * - Uses one AudioContext with scheduled AudioBufferSourceNode + GainNode playback
- * - Applies an 8 ms fade-in and 8 ms fade-out per clip to eliminate boundary clicks/buzz
- * - Supports prefetching paragraph n+1 into an in-memory clip buffer cache
- * - Enforces 450 ms of silence between paragraphs when requested (zero gaps inside a paragraph)
- * - Increments a monotonic token on stopAll() so repeated clicks never overlap
+ * - Uses one shared AudioContext with sample-accurate timeline scheduling
+ * - Pre-decodes paragraph n+1's AudioBuffer while paragraph n is playing
+ * - Schedules nextSource.start(currentEndTime + 0.45) directly on AudioContext timeline
+ * - Applies an 8 ms GainNode fade-in and fade-out per clip (zero breaks inside a paragraph)
+ * - Smooth Demo Mode browser speechSynthesis fallback with Chrome 10s keep-alive timer
+ * - Monotonic playbackToken prevents any overlapping audio on rapid clicks
  */
 
 const CLIP_FADE_SEC = 0.008; // 8 ms fade-in & fade-out per clip
-export const INTER_PARAGRAPH_GAP_MS = 450; // 450 ms silence between paragraphs
+export const INTER_PARAGRAPH_GAP_SEC = 0.45; // 450 ms silence between paragraphs
+export const INTER_PARAGRAPH_GAP_MS = 450;
+
+interface ScheduledEntry {
+  url: string;
+  source: AudioBufferSourceNode;
+  gainNode: GainNode;
+  startTime: number;
+  endTime: number;
+  token: number;
+  onStart?: () => void;
+  onEnded?: () => void;
+}
 
 class SharedAudioController {
   private audioCtx: AudioContext | null = null;
   private currentSource: AudioBufferSourceNode | null = null;
   private currentGain: GainNode | null = null;
+  private currentEndTime: number = 0;
+  private currentPlaybackRate: number = 1.0;
+
+  private scheduledNext: ScheduledEntry | null = null;
+  private scheduledStartTimer: ReturnType<typeof setTimeout> | null = null;
+  private chromeKeepAliveTimer: ReturnType<typeof setInterval> | null = null;
+  private gapTimer: ReturnType<typeof setTimeout> | null = null;
+
   private currentAudio: HTMLAudioElement | null = null;
   private currentAbortController: AbortController | null = null;
-  private gapTimer: ReturnType<typeof setTimeout> | null = null;
   private playbackToken: number = 0;
   private isBrowser: boolean = typeof window !== "undefined";
+
   private prefetchedBytes = new Map<string, ArrayBuffer>();
-  private inFlightPrefetches = new Map<string, Promise<ArrayBuffer | null>>();
+  private decodedBuffers = new Map<string, AudioBuffer>();
+  private inFlightPrefetches = new Map<string, Promise<AudioBuffer | null>>();
 
   private getAudioContext(): AudioContext | null {
     if (!this.isBrowser) return null;
     const AudioCtx =
-      window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
 
     if (!this.audioCtx || this.audioCtx.state === "closed") {
@@ -38,14 +60,42 @@ class SharedAudioController {
     return this.audioCtx;
   }
 
+  private clearChromeKeepAlive(): void {
+    if (this.chromeKeepAliveTimer) {
+      clearInterval(this.chromeKeepAliveTimer);
+      this.chromeKeepAliveTimer = null;
+    }
+  }
+
+  private clearScheduledNext(): void {
+    if (this.scheduledStartTimer) {
+      clearTimeout(this.scheduledStartTimer);
+      this.scheduledStartTimer = null;
+    }
+    if (this.scheduledNext) {
+      try {
+        this.scheduledNext.source.onended = null;
+        this.scheduledNext.source.stop();
+        this.scheduledNext.source.disconnect();
+      } catch {}
+      try {
+        this.scheduledNext.gainNode.disconnect();
+      } catch {}
+      this.scheduledNext = null;
+    }
+  }
+
   /**
-   * Stop all active playback, clear gap timers, stop Web Audio nodes,
-   * cancel browser speech synthesis, abort in-flight TTS fetches,
-   * and increment the token. Returns the new token.
+   * Stop all active and scheduled playback, clear timers, cancel speech synthesis,
+   * abort in-flight TTS fetches, and increment the token.
    */
   public stopAll(): number {
     this.playbackToken++;
     const token = this.playbackToken;
+
+    this.clearChromeKeepAlive();
+    this.clearScheduledNext();
+    this.currentEndTime = 0;
 
     if (this.gapTimer) {
       clearTimeout(this.gapTimer);
@@ -108,14 +158,16 @@ class SharedAudioController {
     return this.playbackToken;
   }
 
-  /**
-   * Dynamically adjust playback rate for the active clip.
-   */
   public setPlaybackRate(rate: number): void {
+    this.currentPlaybackRate = rate;
     if (this.currentSource) {
       try {
         this.currentSource.playbackRate.value = rate;
       } catch {}
+    }
+    if (this.scheduledNext) {
+      // Rate change invalidates pre-computed endTime alignment; cancel scheduled future node cleanly
+      this.clearScheduledNext();
     }
     if (this.currentAudio) {
       try {
@@ -125,40 +177,156 @@ class SharedAudioController {
   }
 
   /**
-   * Prefetch an audio clip into memory while another clip is playing.
+   * Prefetch and pre-decode an audio clip into an AudioBuffer while another clip is playing.
    */
-  public async prefetchClip(url: string): Promise<ArrayBuffer | null> {
+  public async prefetchClip(url: string): Promise<AudioBuffer | null> {
     if (!this.isBrowser || !url) return null;
-    const cached = this.prefetchedBytes.get(url);
-    if (cached) return cached;
+
+    const decoded = this.decodedBuffers.get(url);
+    if (decoded) return decoded;
 
     const existing = this.inFlightPrefetches.get(url);
     if (existing) return existing;
 
-    const promise = fetch(url)
-      .then(async (res) => {
-        if (!res.ok) return null;
-        const buf = await res.arrayBuffer();
-        // Bound client prefetch cache to 20 entries
-        if (this.prefetchedBytes.size >= 20) {
-          const oldestKey = this.prefetchedBytes.keys().next().value;
-          if (oldestKey) this.prefetchedBytes.delete(oldestKey);
+    const promise = (async () => {
+      try {
+        let bytes = this.prefetchedBytes.get(url);
+        if (!bytes) {
+          const res = await fetch(url);
+          if (!res.ok) return null;
+          bytes = await res.arrayBuffer();
+          if (this.prefetchedBytes.size >= 24) {
+            const oldest = this.prefetchedBytes.keys().next().value;
+            if (oldest) this.prefetchedBytes.delete(oldest);
+          }
+          this.prefetchedBytes.set(url, bytes);
         }
-        this.prefetchedBytes.set(url, buf);
-        return buf;
-      })
-      .catch(() => null)
-      .finally(() => {
+
+        const ctx = this.getAudioContext();
+        if (!ctx) return null;
+
+        const audioBuffer = await ctx.decodeAudioData(bytes.slice(0));
+        if (this.decodedBuffers.size >= 24) {
+          const oldest = this.decodedBuffers.keys().next().value;
+          if (oldest) this.decodedBuffers.delete(oldest);
+        }
+        this.decodedBuffers.set(url, audioBuffer);
+        return audioBuffer;
+      } catch {
+        return null;
+      } finally {
         this.inFlightPrefetches.delete(url);
-      });
+      }
+    })();
 
     this.inFlightPrefetches.set(url, promise);
     return promise;
   }
 
+  private createFadedNode(
+    ctx: AudioContext,
+    audioBuffer: AudioBuffer,
+    startTime: number,
+    rate: number
+  ): { source: AudioBufferSourceNode; gainNode: GainNode; endTime: number } {
+    const source = ctx.createBufferSource();
+    const gainNode = ctx.createGain();
+    source.buffer = audioBuffer;
+    source.playbackRate.value = rate;
+
+    const duration = Math.max(0.02, audioBuffer.duration / rate);
+    const fade = Math.min(CLIP_FADE_SEC, duration / 4);
+    const endTime = startTime + duration;
+
+    gainNode.gain.setValueAtTime(0.0001, startTime);
+    gainNode.gain.linearRampToValueAtTime(1.0, startTime + fade);
+    if (duration > fade * 2) {
+      gainNode.gain.setValueAtTime(1.0, endTime - fade);
+    }
+    gainNode.gain.linearRampToValueAtTime(0.0001, endTime);
+
+    source.connect(gainNode);
+    gainNode.connect(ctx.destination);
+
+    return { source, gainNode, endTime };
+  }
+
+  /**
+   * Schedule paragraph n+1 directly on the AudioContext timeline at (currentEndTime + 0.45s)
+   * while paragraph n is still playing.
+   */
+  public async scheduleNextClip(
+    url: string,
+    options?: {
+      gapSec?: number;
+      playbackRate?: number;
+      onStart?: () => void;
+      onEnded?: () => void;
+    }
+  ): Promise<boolean> {
+    if (!this.isBrowser || !url) return false;
+    const token = this.playbackToken;
+    const ctx = this.getAudioContext();
+    if (!ctx || this.currentEndTime <= 0 || !this.currentSource) return false;
+
+    const audioBuffer = await this.prefetchClip(url);
+    if (!audioBuffer || !this.isCurrentToken(token) || !this.currentSource) return false;
+
+    // Avoid scheduling duplicate if already scheduled for same URL
+    if (this.scheduledNext && this.scheduledNext.url === url) return true;
+    this.clearScheduledNext();
+
+    const rate = options?.playbackRate || this.currentPlaybackRate || 1.0;
+    const gapSec = options?.gapSec ?? INTER_PARAGRAPH_GAP_SEC;
+    const startTime = Math.max(ctx.currentTime + 0.02, this.currentEndTime + gapSec);
+
+    const { source, gainNode, endTime } = this.createFadedNode(ctx, audioBuffer, startTime, rate);
+
+    const entry: ScheduledEntry = {
+      url,
+      source,
+      gainNode,
+      startTime,
+      endTime,
+      token,
+      onStart: options?.onStart,
+      onEnded: options?.onEnded,
+    };
+    this.scheduledNext = entry;
+
+    source.onended = () => {
+      if (this.currentSource === source) {
+        this.currentSource = null;
+      }
+      try {
+        gainNode.disconnect();
+      } catch {}
+      if (this.isCurrentToken(token)) {
+        entry.onEnded?.();
+      }
+    };
+
+    const msUntilStart = Math.max(0, (startTime - ctx.currentTime) * 1000);
+    this.scheduledStartTimer = setTimeout(() => {
+      this.scheduledStartTimer = null;
+      if (!this.isCurrentToken(token) || this.scheduledNext !== entry) return;
+      this.currentSource = entry.source;
+      this.currentGain = entry.gainNode;
+      this.currentEndTime = entry.endTime;
+      this.scheduledNext = null;
+      entry.onStart?.();
+    }, msUntilStart);
+
+    source.start(startTime);
+    return true;
+  }
+
+  public hasScheduledClip(url: string): boolean {
+    return Boolean(this.scheduledNext && this.scheduledNext.url === url);
+  }
+
   /**
    * Play an audio URL via shared Web Audio AudioContext with 8 ms fade-in/out.
-   * Optionally inserts interParagraphGapMs (450 ms) after clip completion before invoking onEnded.
    */
   public playClip(
     url: string,
@@ -181,68 +349,47 @@ class SharedAudioController {
 
     const signal = this.createAbortSignal();
     const rate = options?.playbackRate || 1.0;
+    this.currentPlaybackRate = rate;
 
-    const finishWithOptionalGap = () => {
-      if (!this.isCurrentToken(token)) return;
-      const gap = options?.interParagraphGapMs ?? 0;
-      if (gap > 0) {
-        this.gapTimer = setTimeout(() => {
-          this.gapTimer = null;
-          if (this.isCurrentToken(token)) {
-            options?.onEnded?.();
-          }
-        }, gap);
-      } else {
-        options?.onEnded?.();
+    const loadBuffer = async (): Promise<AudioBuffer> => {
+      const cachedDecoded = this.decodedBuffers.get(url);
+      if (cachedDecoded) return cachedDecoded;
+
+      let bytes = this.prefetchedBytes.get(url);
+      if (!bytes) {
+        const res = await fetch(url, { signal });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        bytes = await res.arrayBuffer();
+        if (this.prefetchedBytes.size < 24) {
+          this.prefetchedBytes.set(url, bytes);
+        }
       }
+      const audioBuffer = await ctx.decodeAudioData(bytes.slice(0));
+      if (this.decodedBuffers.size < 24) {
+        this.decodedBuffers.set(url, audioBuffer);
+      }
+      return audioBuffer;
     };
 
-    const loadBytes = async (): Promise<ArrayBuffer> => {
-      const cached = this.prefetchedBytes.get(url);
-      if (cached) return cached.slice(0);
-      const res = await fetch(url, { signal });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-      const arr = await res.arrayBuffer();
-      if (this.prefetchedBytes.size < 20) {
-        this.prefetchedBytes.set(url, arr);
-      }
-      return arr.slice(0);
-    };
-
-    loadBytes()
-      .then(async (bytes) => {
+    loadBuffer()
+      .then(async (audioBuffer) => {
         if (!this.isCurrentToken(token)) return;
-        const audioBuffer = await ctx.decodeAudioData(bytes);
-        if (!this.isCurrentToken(token)) return;
-
         if (ctx.state === "suspended") {
           await ctx.resume();
         }
+        if (!this.isCurrentToken(token)) return;
 
-        const source = ctx.createBufferSource();
-        const gainNode = ctx.createGain();
-        source.buffer = audioBuffer;
-        source.playbackRate.value = rate;
-
-        // 8 ms fade-in & fade-out envelope on GainNode
-        const startTime = ctx.currentTime;
-        const duration = Math.max(0.02, audioBuffer.duration / rate);
-        const fade = Math.min(CLIP_FADE_SEC, duration / 4);
-
-        gainNode.gain.setValueAtTime(0.0001, startTime);
-        gainNode.gain.linearRampToValueAtTime(1.0, startTime + fade);
-        if (duration > fade * 2) {
-          gainNode.gain.setValueAtTime(1.0, startTime + duration - fade);
-        }
-        gainNode.gain.linearRampToValueAtTime(0.0001, startTime + duration);
-
-        source.connect(gainNode);
-        gainNode.connect(ctx.destination);
+        const startTime = ctx.currentTime + 0.01;
+        const { source, gainNode, endTime } = this.createFadedNode(
+          ctx,
+          audioBuffer,
+          startTime,
+          rate
+        );
 
         this.currentSource = source;
         this.currentGain = gainNode;
+        this.currentEndTime = endTime;
 
         source.onended = () => {
           if (this.currentSource === source) {
@@ -254,7 +401,22 @@ class SharedAudioController {
             } catch {}
             this.currentGain = null;
           }
-          finishWithOptionalGap();
+          if (!this.isCurrentToken(token)) return;
+
+          // If next paragraph was already sample-accurately scheduled on AudioContext, let its timer drive UI transition
+          if (this.scheduledNext) return;
+
+          const gap = options?.interParagraphGapMs ?? 0;
+          if (gap > 0) {
+            this.gapTimer = setTimeout(() => {
+              this.gapTimer = null;
+              if (this.isCurrentToken(token)) {
+                options?.onEnded?.();
+              }
+            }, gap);
+          } else {
+            options?.onEnded?.();
+          }
         };
 
         source.start(startTime);
@@ -341,7 +503,8 @@ class SharedAudioController {
   }
 
   /**
-   * Play text using browser speech synthesis with token protection & optional 450 ms inter-paragraph silence
+   * Smooth Demo Mode fallback: speaks full paragraph as one utterance
+   * with warmest available female English voice + Chrome 10s keep-alive timer.
    */
   public playSpeech(
     text: string,
@@ -360,7 +523,9 @@ class SharedAudioController {
       return token;
     }
 
+    this.clearChromeKeepAlive();
     window.speechSynthesis.cancel();
+
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = 0.94 * (options?.playbackRate || 1.0);
     utterance.pitch = 1.02;
@@ -394,12 +559,28 @@ class SharedAudioController {
     }
 
     utterance.onstart = () => {
-      if (this.isCurrentToken(token)) {
-        options?.onStart?.();
-      }
+      if (!this.isCurrentToken(token)) return;
+
+      // Chrome pauses/cuts off speechSynthesis utterances > ~15s unless nudged every 10s
+      this.clearChromeKeepAlive();
+      this.chromeKeepAliveTimer = setInterval(() => {
+        if (!this.isCurrentToken(token) || !("speechSynthesis" in window)) {
+          this.clearChromeKeepAlive();
+          return;
+        }
+        if (window.speechSynthesis.speaking && !window.speechSynthesis.paused) {
+          try {
+            window.speechSynthesis.pause();
+            window.speechSynthesis.resume();
+          } catch {}
+        }
+      }, 10000);
+
+      options?.onStart?.();
     };
 
     utterance.onend = () => {
+      this.clearChromeKeepAlive();
       if (!this.isCurrentToken(token)) return;
       const gap = options?.interParagraphGapMs ?? 0;
       if (gap > 0) {
@@ -415,6 +596,7 @@ class SharedAudioController {
     };
 
     utterance.onerror = () => {
+      this.clearChromeKeepAlive();
       if (this.isCurrentToken(token)) {
         options?.onError?.();
       }

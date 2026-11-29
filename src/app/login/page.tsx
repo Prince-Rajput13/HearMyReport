@@ -89,7 +89,7 @@ export default function LoginPage() {
               <span className="inline-block px-3 py-1 rounded-control bg-rose-tint text-rose text-[13px] font-semibold border border-rose-line">
                 Voice-first lab explainer
               </span>
-              <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
+              <h1 className="font-sans font-bold text-[30px] tracking-[-0.02em] text-ink leading-tight">
                 Understand your lab report by listening
               </h1>
               <p className="text-[16px] text-ink-muted leading-relaxed">

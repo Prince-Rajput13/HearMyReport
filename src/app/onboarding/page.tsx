@@ -113,7 +113,7 @@ export default function OnboardingPage() {
           <div className="bg-paper rounded-panel border border-line p-6 space-y-6">
             <div className="space-y-1.5">
               <span className="text-[13px] font-medium text-ink-muted">Step 1 of 2</span>
-              <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
+              <h1 className="font-sans font-bold text-[30px] tracking-[-0.02em] text-ink leading-tight">
                 Which age group are you in?
               </h1>
               <p className="text-[16px] text-ink-muted leading-relaxed pt-1">
@@ -158,7 +158,7 @@ export default function OnboardingPage() {
           <div className="space-y-6">
             <div className="space-y-1">
               <span className="text-[13px] font-medium text-ink-muted">Step 2 of 2</span>
-              <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
+              <h1 className="font-sans font-bold text-[30px] tracking-[-0.02em] text-ink leading-tight">
                 Add someone to notify
               </h1>
               <p className="text-[16px] text-ink-muted">

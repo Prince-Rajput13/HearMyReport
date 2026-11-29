@@ -159,21 +159,22 @@ export async function POST(req: Request) {
       extractResult.totalPages
     );
 
-    // 5. Pipelined Briefing Audio Verification (Per Paragraph):
-    // Paragraphs 0-1 verified synchronously for fast start; remaining verified in background
+    // 5. Fast Time-to-First-Audio (TTFA):
+    // Synthesize and verify ONLY paragraph 0 synchronously so upload returns fast;
+    // paragraphs 1..N are fetched/verified on demand and prefetched in parallel by the player.
     const sessionId = crypto.randomUUID();
-    const initialParagraphs = rawParagraphs.slice(0, 2);
-    const remainingParagraphs = rawParagraphs.slice(2);
+    const firstParagraph = rawParagraphs.slice(0, 1);
+    const remainingParagraphs = rawParagraphs.slice(1);
 
-    const verifiedInitialParagraphs = await verifyBatchParagraphs(
-      initialParagraphs,
+    const verifiedFirstParagraph = await verifyBatchParagraphs(
+      firstParagraph,
       deterministicParagraphs,
       extractResult.tests,
-      2,
+      1,
       sessionId
     );
     const verifiedParagraphs = [
-      ...verifiedInitialParagraphs,
+      ...verifiedFirstParagraph,
       ...remainingParagraphs,
     ];
 
@@ -191,27 +192,31 @@ export async function POST(req: Request) {
       briefingParagraphs: verifiedParagraphs,
     });
 
-    // Pipelined background verification for remaining paragraphs (and persist updated clipIds to DB)
-    if (remainingParagraphs.length > 0) {
+    // Optional warm-up for paragraph 1 in background so first transition is instant
+    if (remainingParagraphs.length > 0 && process.env.GEMINI_API_KEY?.trim()) {
       verifyBatchParagraphs(
-        remainingParagraphs,
+        remainingParagraphs.slice(0, 1),
         deterministicParagraphs,
         extractResult.tests,
-        3,
+        1,
         sessionId
       )
-        .then(async (verifiedRemaining) => {
-          const fullVerified = [...verifiedInitialParagraphs, ...verifiedRemaining];
+        .then(async (verifiedSecond) => {
+          const updatedList = [
+            ...verifiedFirstParagraph,
+            ...verifiedSecond,
+            ...remainingParagraphs.slice(1),
+          ];
           const current = sessionStore.getSession(sessionId);
           if (current) {
             sessionStore.updateSession(sessionId, {
-              briefingParagraphs: fullVerified,
+              briefingParagraphs: updatedList,
             });
           }
           try {
             await db
               .update(reportSessions)
-              .set({ briefingParagraphs: fullVerified })
+              .set({ briefingParagraphs: updatedList })
               .where(eq(reportSessions.id, sessionId));
           } catch {}
         })

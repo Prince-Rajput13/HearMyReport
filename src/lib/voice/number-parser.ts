@@ -127,8 +127,10 @@ function parseWholeTokens(tokens: string[]): number | null {
  *       "Platelet count is one hundred forty two thousand" -> "Platelet count is 142000"
  */
 export function normalizeSpokenNumbers(text: string): string {
+  // Remove thousands separators inside numbers (e.g. "7,716" -> "7716") so digit checks match uniformly
+  const normalizedCommas = text.replace(/(?<=\d),(?=\d{3}\b)/g, "");
   // Clean punctuation attached to words except periods inside numbers
-  const words = text.split(/\s+/);
+  const words = normalizedCommas.split(/\s+/);
   const result: string[] = [];
   let i = 0;
 

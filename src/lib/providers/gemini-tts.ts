@@ -1,6 +1,6 @@
 // server-only: uses GEMINI_API_KEY; never import from client components.
 import { GoogleGenAI } from "@google/genai";
-import { GEMINI_TTS_MODEL } from "../../config/models";
+import { GEMINI_TTS_MODEL, GEMINI_TTS_VOICE } from "../../config/models";
 import { pcmToWav } from "../voice/wav";
 import { ProviderResult, TTSAudioResult, TTSProvider, TTSSynthesizeOptions } from "./types";
 
@@ -62,7 +62,7 @@ export class GeminiTTSProvider implements TTSProvider {
           speechConfig: {
             voiceConfig: {
               prebuiltVoiceConfig: {
-                voiceName: "Aoede",
+                voiceName: GEMINI_TTS_VOICE,
               },
             },
           },

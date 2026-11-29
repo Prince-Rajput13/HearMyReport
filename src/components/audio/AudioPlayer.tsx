@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
 import { useReportStore } from "@/store/useReportStore";
 import {
   INTER_PARAGRAPH_GAP_MS,
+  INTER_PARAGRAPH_GAP_SEC,
   sharedAudioController,
 } from "@/lib/voice/audio-controller";
 import type { BriefingParagraphKind } from "@/types/domain";
@@ -41,9 +42,14 @@ export function AudioPlayer() {
   } = useReportStore();
 
   const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
-  const preparingIdsRef = useRef<Set<string>>(new Set());
+  const preparingPromisesRef = useRef<Map<string, Promise<string | undefined>>>(new Map());
+  const isPlayingRef = useRef<boolean>(false);
+  const autoTransitionRef = useRef<boolean>(false);
 
-  // Use narrated paragraphs when present; fall back seamlessly to template sentences for older sessions
+  useEffect(() => {
+    isPlayingRef.current = playbackState === "PLAYING";
+  }, [playbackState]);
+
   const items: PlayableItem[] = useMemo(() => {
     if (briefingParagraphs && briefingParagraphs.length > 0) {
       return briefingParagraphs.map((p) => ({
@@ -68,39 +74,71 @@ export function AudioPlayer() {
   const safeIndex = Math.min(currentSentenceIndex, Math.max(0, items.length - 1));
   const activeItem = items[safeIndex];
 
-  // Prefetch paragraph n+1 while paragraph n is playing
-  const ensureClipAndPrefetch = useCallback(
-    async (item: PlayableItem | undefined) => {
-      if (!item) return;
+  // Fetch / verify clipId on-demand and pre-decode AudioBuffer into AudioContext memory
+  const resolveAndPredecodeClip = useCallback(
+    async (item: PlayableItem | undefined): Promise<string | undefined> => {
+      if (!item) return undefined;
       if (item.clipId) {
-        sharedAudioController.prefetchClip(`/api/tts/clip/${item.clipId}`).catch(() => {});
-        return;
+        await sharedAudioController.prefetchClip(`/api/tts/clip/${item.clipId}`).catch(() => {});
+        return item.clipId;
       }
-      if (!item.isParagraph || preparingIdsRef.current.has(item.id)) return;
-      preparingIdsRef.current.add(item.id);
-      try {
-        const res = await fetch("/api/tts/replay", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: item.spokenText || item.text }),
-        });
-        if (res.ok) {
+      if (!item.isParagraph) return undefined;
+
+      const existing = preparingPromisesRef.current.get(item.id);
+      if (existing) return existing;
+
+      const promise = (async () => {
+        try {
+          const res = await fetch("/api/tts/replay", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: item.spokenText || item.text }),
+          });
+          if (!res.ok) return undefined;
           const data = await res.json();
           if (data.clipId) {
             updateParagraphClip(item.id, data.clipId, Boolean(data.verified));
-            sharedAudioController.prefetchClip(`/api/tts/clip/${data.clipId}`).catch(() => {});
+            await sharedAudioController.prefetchClip(`/api/tts/clip/${data.clipId}`).catch(() => {});
+            return data.clipId as string;
           }
+          return undefined;
+        } catch {
+          return undefined;
+        } finally {
+          preparingPromisesRef.current.delete(item.id);
         }
-      } catch {
-        // Non-fatal: browser speech fallback remains available
-      } finally {
-        preparingIdsRef.current.delete(item.id);
-      }
+      })();
+
+      preparingPromisesRef.current.set(item.id, promise);
+      return promise;
     },
     [updateParagraphClip]
   );
 
+  // Prefetch remaining paragraphs in parallel once briefing loads or playback begins
+  useEffect(() => {
+    if (items.length <= 1) return;
+    const toPrefetch = items.slice(1, 4).filter((it) => it.isParagraph && !it.clipId);
+    if (toPrefetch.length === 0) return;
+
+    toPrefetch.forEach((it) => {
+      resolveAndPredecodeClip(it).catch(() => {});
+    });
+  }, [items, resolveAndPredecodeClip]);
+
+  const advanceToIndex = useCallback(
+    (nextIdx: number) => {
+      if (nextIdx < items.length) {
+        setSentenceIndex(nextIdx);
+      } else {
+        setPlaybackState("ENDED");
+      }
+    },
+    [items.length, setSentenceIndex, setPlaybackState]
+  );
+
   const handleNext = useCallback(() => {
+    autoTransitionRef.current = false;
     sharedAudioController.stopAll();
     if (safeIndex < items.length - 1) {
       setSentenceIndex(safeIndex + 1);
@@ -110,38 +148,59 @@ export function AudioPlayer() {
   }, [safeIndex, items.length, setSentenceIndex, setPlaybackState]);
 
   const handlePrev = useCallback(() => {
+    autoTransitionRef.current = false;
     sharedAudioController.stopAll();
     if (safeIndex > 0) {
       setSentenceIndex(safeIndex - 1);
     }
   }, [safeIndex, setSentenceIndex]);
 
+  // Schedule paragraph n+1 sample-accurately on the AudioContext timeline while n plays
+  const scheduleNextOnTimeline = useCallback(
+    async (currentIdx: number) => {
+      const nextIdx = currentIdx + 1;
+      const nextItem = items[nextIdx];
+      if (!nextItem) return;
+
+      const nextClipId = await resolveAndPredecodeClip(nextItem);
+      if (!nextClipId || !isPlayingRef.current) return;
+
+      const nextUrl = `/api/tts/clip/${nextClipId}`;
+      await sharedAudioController.scheduleNextClip(nextUrl, {
+        gapSec: INTER_PARAGRAPH_GAP_SEC,
+        playbackRate: playbackSpeed,
+        onStart: () => {
+          autoTransitionRef.current = true;
+          setSentenceIndex(nextIdx);
+          setPlaybackState("PLAYING");
+          // Chain prefetch & schedule for n+2 as soon as n+1 starts
+          scheduleNextOnTimeline(nextIdx);
+        },
+        onEnded: () => {
+          if (nextIdx >= items.length - 1) {
+            setPlaybackState("ENDED");
+          } else {
+            const followingItem = items[nextIdx + 1];
+            const followingUrl = followingItem?.clipId ? `/api/tts/clip/${followingItem.clipId}` : "";
+            if (!followingUrl || !sharedAudioController.hasScheduledClip(followingUrl)) {
+              autoTransitionRef.current = false;
+              advanceToIndex(nextIdx + 1);
+            }
+          }
+        },
+      });
+    },
+    [items, playbackSpeed, resolveAndPredecodeClip, setSentenceIndex, setPlaybackState, advanceToIndex]
+  );
+
   const playCurrent = useCallback(async () => {
     if (!activeItem) return;
 
-    // Trigger prefetch of paragraph n+1 immediately while paragraph n starts
-    const nextItem = items[safeIndex + 1];
-    if (nextItem) {
-      ensureClipAndPrefetch(nextItem);
-    }
+    const myToken = sharedAudioController.getToken();
+    const clipId = activeItem.clipId || (await resolveAndPredecodeClip(activeItem));
 
-    let clipId = activeItem.clipId;
-    if (!clipId && activeItem.isParagraph) {
-      try {
-        const res = await fetch("/api/tts/replay", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: activeItem.spokenText || activeItem.text }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.clipId) {
-            clipId = data.clipId;
-            updateParagraphClip(activeItem.id, data.clipId, Boolean(data.verified));
-          }
-        }
-      } catch {}
-    }
+    // If user cancelled/skipped while awaiting TTS synthesis, abort
+    if (!sharedAudioController.isCurrentToken(myToken) && !isPlayingRef.current) return;
 
     const gapMs = safeIndex < items.length - 1 ? INTER_PARAGRAPH_GAP_MS : 0;
 
@@ -150,11 +209,16 @@ export function AudioPlayer() {
       sharedAudioController.playClip(clipUrl, activeItem.spokenText, {
         playbackRate: playbackSpeed,
         interParagraphGapMs: gapMs,
-        onStart: () => setPlaybackState("PLAYING"),
+        onStart: () => {
+          setPlaybackState("PLAYING");
+          // Immediately prefetch & schedule paragraph n+1 directly on AudioContext timeline
+          scheduleNextOnTimeline(safeIndex);
+        },
         onEnded: () => handleNext(),
         onError: () => handleNext(),
       });
     } else {
+      // Keyless Demo Mode: smooth single-utterance paragraph playback with Chrome keep-alive
       sharedAudioController.playSpeech(activeItem.spokenText, {
         playbackRate: playbackSpeed,
         interParagraphGapMs: gapMs,
@@ -165,13 +229,13 @@ export function AudioPlayer() {
     }
   }, [
     activeItem,
-    items,
+    items.length,
     safeIndex,
     playbackSpeed,
     handleNext,
     setPlaybackState,
-    ensureClipAndPrefetch,
-    updateParagraphClip,
+    resolveAndPredecodeClip,
+    scheduleNextOnTimeline,
   ]);
 
   const handleRepeat = useCallback(() => {
@@ -199,7 +263,6 @@ export function AudioPlayer() {
     sharedAudioController.setPlaybackRate(nextSpeed);
   };
 
-  // Keyboard navigation shortcuts
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement;
@@ -227,8 +290,12 @@ export function AudioPlayer() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [handlePauseResume, handleRepeat, handleNext, handlePrev]);
 
-  // Sync paragraph change during active playback
+  // Sync playback on index changes (skipping if AudioContext timeline already transitioned seamlessly)
   useEffect(() => {
+    if (autoTransitionRef.current) {
+      autoTransitionRef.current = false;
+      return;
+    }
     if (playbackState === "PLAYING") {
       playCurrent();
     }
@@ -246,7 +313,7 @@ export function AudioPlayer() {
       aria-label="Audio Briefing Controls"
       className="fixed bottom-0 inset-x-0 z-40 bg-paper/95 backdrop-blur-md border-t border-line shadow-[0_-4px_16px_rgba(43,30,38,0.06)] transition-all duration-150"
     >
-      {/* Thin segmented progress bar along the top edge */}
+      {/* Thin segmented progress bar along top edge */}
       <div className="relative w-full h-1 bg-line/40 overflow-hidden flex">
         <div
           className="h-full bg-teal transition-all duration-300"
@@ -262,7 +329,6 @@ export function AudioPlayer() {
       </div>
 
       <div className="max-w-[1120px] mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
-        {/* Left: Play/Pause, Previous/Next, Paragraph label with progress */}
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <button
             type="button"
@@ -311,13 +377,12 @@ export function AudioPlayer() {
                 {current} / {total}
               </span>
             </div>
-            <p className="font-sans text-[15px] text-ink-muted truncate max-w-[540px] leading-snug">
+            <p className="font-sans text-[15px] text-ink-muted truncate max-w-[580px] leading-snug">
               {activeItem ? activeItem.text : "Briefing complete"}
             </p>
           </div>
         </div>
 
-        {/* Right: Speed Toggle */}
         <div className="shrink-0">
           <button
             type="button"
@@ -331,7 +396,6 @@ export function AudioPlayer() {
         </div>
       </div>
 
-      {/* Footer disclaimer */}
       <div className="border-t border-line/60 py-1.5 px-4 text-center">
         <p className="text-[13px] text-ink-muted">
           This app explains what your report says. It is not a doctor.

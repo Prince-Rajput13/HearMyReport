@@ -12,11 +12,13 @@ export async function POST(req: Request) {
     const { text } = replaySchema.parse(json);
 
     const result = await verifyAudioRoundTrip(text);
+    const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
 
     return NextResponse.json({
       clipId: result.clipId,
       verified: result.verified,
       reason: result.reason,
+      geminiConfigured,
     });
   } catch (error: any) {
     return NextResponse.json(

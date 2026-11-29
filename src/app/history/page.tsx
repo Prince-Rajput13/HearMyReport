@@ -222,10 +222,10 @@ export default function HistoryPage() {
         {/* Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-4 pb-4 border-b border-line">
           <div className="space-y-1">
-            <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
+            <h1 className="font-sans font-bold text-[30px] tracking-[-0.02em] text-ink leading-tight">
               Report history
             </h1>
-            <p className="font-sans text-[15px] text-ink-muted">
+            <p className="font-sans text-[13px] text-ink-muted">
               Read and replay narrated briefings, fact sentences, and questions from past reports.
             </p>
           </div>
@@ -396,10 +396,10 @@ export default function HistoryPage() {
                             {paragraphs.map((para) => (
                               <div
                                 key={para.id}
-                                className={`p-4 rounded-control border flex items-start justify-between gap-4 ${
+                                className={`p-5 rounded-control border flex items-start justify-between gap-4 bg-paper ${
                                   para.kind === "attention"
-                                    ? "bg-rose-tint border-rose-line"
-                                    : "bg-cream border-line"
+                                    ? "border-line border-l-[3px] border-l-rose"
+                                    : "border-line"
                                 }`}
                               >
                                 <div className="flex-1 space-y-1.5">
@@ -416,7 +416,7 @@ export default function HistoryPage() {
                                       </span>
                                     )}
                                   </div>
-                                  <p className="font-sans text-[18px] leading-[1.65] text-ink">
+                                  <p className="font-sans text-[15px] leading-[1.6] text-ink font-num tabular-nums">
                                     {para.text}
                                   </p>
                                 </div>
@@ -438,10 +438,10 @@ export default function HistoryPage() {
                             {templateSentences.map((sent) => (
                               <div
                                 key={sent.id}
-                                className={`p-4 rounded-control border flex items-start justify-between gap-3 ${
+                                className={`p-4 rounded-control border flex items-start justify-between gap-3 bg-paper ${
                                   sent.kind === "ALERT"
-                                    ? "bg-rose-tint border-rose-line"
-                                    : "bg-cream border-line"
+                                    ? "border-line border-l-[3px] border-l-rose"
+                                    : "border-line"
                                 }`}
                               >
                                 <div className="flex-1 space-y-1">
@@ -450,7 +450,7 @@ export default function HistoryPage() {
                                       Needs attention
                                     </span>
                                   )}
-                                  <p className="font-sans text-[18px] leading-[1.65] text-ink">
+                                  <p className="font-sans text-[15px] leading-[1.6] text-ink font-num tabular-nums">
                                     {sent.text}
                                   </p>
                                 </div>
@@ -510,7 +510,7 @@ export default function HistoryPage() {
 
                       {/* Section 2: Questions & Answers */}
                       <div className="space-y-4">
-                        <h3 className="font-sans text-[20px] font-semibold tracking-[-0.01em] text-ink pb-2 border-b border-line">
+                        <h3 className="font-sans text-[19px] font-semibold tracking-[-0.01em] text-ink pb-2 border-b border-line">
                           Questions and answers ({qaItems.length})
                         </h3>
 
@@ -552,7 +552,7 @@ export default function HistoryPage() {
                                   </div>
                                 )}
 
-                                <p className="font-sans text-[18px] leading-[1.65] text-ink">
+                                <p className="font-sans text-[15px] leading-[1.6] text-ink font-num tabular-nums">
                                   {item.spokenText}
                                 </p>
 

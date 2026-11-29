@@ -117,10 +117,10 @@ export default function SettingsPage() {
 
       <main className="flex-1 max-w-3xl mx-auto w-full px-4 sm:px-6 py-8 sm:py-12 space-y-8">
         <div>
-          <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
+          <h1 className="font-sans font-bold text-[30px] tracking-[-0.02em] text-ink leading-tight">
             Account and clinical settings
           </h1>
-          <p className="text-[15px] text-ink-muted mt-1">
+          <p className="text-[13px] text-ink-muted mt-1">
             Choose your age interval for clinical reference ranges and manage emergency close associates.
           </p>
         </div>
