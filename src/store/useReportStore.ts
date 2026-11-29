@@ -69,7 +69,7 @@ interface ReportStoreState {
   setRecordingState: (state: RecordingState) => void;
   incrementFailedAttempts: () => void;
   resetFailedAttempts: () => void;
-  addQaExchange: (exchange: Omit<QAExchange, "id" | "createdAt">) => void;
+  addQaExchange: (exchange: Omit<QAExchange, "id" | "createdAt"> & { id?: string }) => void;
   setDisambiguationOptions: (options: string[] | null) => void;
   toggleTraceDrawer: () => void;
   setTraceDrawerOpen: (open: boolean) => void;
@@ -143,7 +143,7 @@ export const useReportStore = create<ReportStoreState>()(
           qaHistory: [
             ...state.qaHistory,
             {
-              id: `qa-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+              id: exchange.id || `qa-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
               ...exchange,
               createdAt: Date.now(),
             },

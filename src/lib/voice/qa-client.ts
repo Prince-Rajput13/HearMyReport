@@ -64,12 +64,24 @@ export async function askQuestionApi(params: AskQuestionParams): Promise<AskQues
   };
 }
 
-export function playAnswerAudio(text: string, clipId?: string) {
-  if (clipId) {
-    sharedAudioController.playClip(`/api/tts/clip/${clipId}`, text);
-  } else {
-    sharedAudioController.playSpeech(text);
+export function playAnswerAudio(
+  text: string,
+  clipId?: string,
+  options?: {
+    onStart?: () => void;
+    onEnded?: () => void;
+    onError?: () => void;
   }
+) {
+  if (clipId) {
+    return sharedAudioController.playClip(`/api/tts/clip/${clipId}`, text, options);
+  } else {
+    return sharedAudioController.playSpeech(text, options);
+  }
+}
+
+export function stopAnswerAudio() {
+  return sharedAudioController.stopAll();
 }
 
 export function fallbackSpeechAnswer(text: string) {

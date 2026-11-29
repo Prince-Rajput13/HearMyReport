@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Mic, MicOff, Send, ShieldCheck, Volume2 } from "lucide-react";
+import { Mic, MicOff, Send, ShieldCheck, Square, Volume2 } from "lucide-react";
 import { useReportStore } from "@/store/useReportStore";
 import { formatMedicalUnit } from "../ui/ResultCard";
 import { askQuestionApi, playAnswerAudio } from "@/lib/voice/qa-client";
@@ -78,6 +78,7 @@ export function InlineQAChat() {
   const [recording, setRecording] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
   const [autoSendCountdown, setAutoSendCountdown] = useState<number | null>(null);
+  const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
@@ -97,6 +98,32 @@ export function InlineQAChat() {
   useEffect(() => {
     liveTranscriptRef.current = liveTranscript;
   }, [liveTranscript]);
+
+  useEffect(() => {
+    return () => {
+      sharedAudioController.stopAll();
+    };
+  }, []);
+
+  const handleStopAudio = () => {
+    sharedAudioController.stopAll();
+    setPlayingAudioId(null);
+  };
+
+  const handlePlayAudio = (exchangeId: string, text: string, clipId?: string) => {
+    if (playingAudioId === exchangeId) {
+      handleStopAudio();
+      return;
+    }
+
+    sharedAudioController.stopAll();
+    setPlayingAudioId(exchangeId);
+    playAnswerAudio(text, clipId, {
+      onStart: () => setPlayingAudioId(exchangeId),
+      onEnded: () => setPlayingAudioId((curr) => (curr === exchangeId ? null : curr)),
+      onError: () => setPlayingAudioId((curr) => (curr === exchangeId ? null : curr)),
+    });
+  };
 
   const clearAutoSendTimers = () => {
     if (autoSendTimerRef.current) {
@@ -139,7 +166,9 @@ export function InlineQAChat() {
         audioBlob,
       });
 
+      const exchangeId = `qa-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
       addQaExchange({
+        id: exchangeId,
         question: data.transcript || q || "Spoken question",
         answer: data.spokenText,
         verified: data.verified,
@@ -152,7 +181,12 @@ export function InlineQAChat() {
       setLiveTranscript("");
 
       if (data.spokenText) {
-        playAnswerAudio(data.spokenText, data.clipId);
+        setPlayingAudioId(exchangeId);
+        playAnswerAudio(data.spokenText, data.clipId, {
+          onStart: () => setPlayingAudioId(exchangeId),
+          onEnded: () => setPlayingAudioId((curr) => (curr === exchangeId ? null : curr)),
+          onError: () => setPlayingAudioId((curr) => (curr === exchangeId ? null : curr)),
+        });
       }
     } catch (err: any) {
       setErrorMessage(err?.message || "Could not resolve your question.");
@@ -164,6 +198,7 @@ export function InlineQAChat() {
   const startVoiceRecording = async () => {
     try {
       sharedAudioController.stopAll();
+      setPlayingAudioId(null);
       clearAutoSendTimers();
       pressStartTimeRef.current = Date.now();
       setErrorMessage(null);
@@ -408,6 +443,19 @@ export function InlineQAChat() {
           className="flex-1 h-10 px-3 text-[16px] text-ink placeholder:text-ink-muted bg-transparent focus:outline-none"
         />
 
+        {/* Voice Stop Button: Visible whenever voice is actively speaking */}
+        {playingAudioId && (
+          <button
+            type="button"
+            onClick={handleStopAudio}
+            title="Stop voice playback"
+            className="h-10 px-3.5 rounded-control font-semibold text-[15px] flex items-center gap-1.5 transition-all duration-150 cursor-pointer shrink-0 border border-rose-line bg-rose-tint text-rose hover:bg-rose hover:text-cream shadow-xs"
+          >
+            <Square className="w-3.5 h-3.5 fill-current" />
+            <span>Stop voice</span>
+          </button>
+        )}
+
         {/* Voice Button: teal outline (teal means sound) */}
         <button
           type="button"
@@ -451,6 +499,37 @@ export function InlineQAChat() {
       {errorMessage && (
         <div className="p-4 rounded-control bg-rose-tint border border-rose-line text-rose text-[15px] font-semibold">
           {errorMessage}
+        </div>
+      )}
+
+      {/* Active Voice Playback Banner */}
+      {playingAudioId && (
+        <div
+          role="region"
+          aria-label="Active voice answer"
+          className="flex items-center justify-between p-3.5 rounded-control bg-teal-tint border border-teal/30 text-teal animate-in fade-in duration-200"
+        >
+          <div className="flex items-center gap-2.5 font-medium min-w-0">
+            <span className="flex items-center gap-1 h-3.5 shrink-0" aria-hidden="true">
+              <span className="w-1 bg-teal rounded-full animate-bounce h-2" />
+              <span className="w-1 bg-teal rounded-full animate-bounce [animation-delay:0.15s] h-4" />
+              <span className="w-1 bg-teal rounded-full animate-bounce [animation-delay:0.3s] h-3" />
+              <span className="w-1 bg-teal rounded-full animate-bounce [animation-delay:0.45s] h-2.5" />
+            </span>
+            <span className="text-[14px] text-ink truncate">
+              Speaking answer aloud...
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleStopAudio}
+            title="Stop voice playback"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-control bg-paper border border-rose-line text-rose hover:bg-rose hover:text-cream font-semibold text-[13px] transition-all duration-150 cursor-pointer shadow-xs shrink-0"
+          >
+            <Square className="w-3 h-3 fill-current" />
+            <span>Stop voice</span>
+          </button>
         </div>
       )}
 
@@ -539,14 +618,26 @@ export function InlineQAChat() {
                       </span>
                     )}
 
-                    <button
-                      type="button"
-                      onClick={() => playAnswerAudio(item.answer, item.clipId)}
-                      className="inline-flex items-center gap-1.5 text-teal hover:underline font-medium cursor-pointer"
-                    >
-                      <Volume2 className="w-[18px] h-[18px]" strokeWidth={1.5} />
-                      <span>Hear again</span>
-                    </button>
+                    {playingAudioId === item.id ? (
+                      <button
+                        type="button"
+                        onClick={handleStopAudio}
+                        title="Stop voice playback"
+                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-control bg-rose-tint border border-rose-line text-rose hover:bg-rose hover:text-cream font-semibold text-[13px] transition-all duration-150 cursor-pointer shadow-xs animate-pulse"
+                      >
+                        <Square className="w-3.5 h-3.5 fill-current" />
+                        <span>Stop voice</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handlePlayAudio(item.id, item.answer, item.clipId)}
+                        className="inline-flex items-center gap-1.5 text-teal hover:underline font-medium cursor-pointer"
+                      >
+                        <Volume2 className="w-[18px] h-[18px]" strokeWidth={1.5} />
+                        <span>Hear again</span>
+                      </button>
+                    )}
 
                     {timeLabel && <span className="ml-auto font-num tabular-nums">{timeLabel}</span>}
                   </div>
