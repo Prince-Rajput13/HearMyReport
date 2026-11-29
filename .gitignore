@@ -33,6 +33,11 @@ yarn-error.log*
 # env files (can opt-in for committing if needed)
 .env
 .env.local
+.env*.local
+
+# Temporary screenshot scripts and captures
+*screenshot*
+scripts/*screenshot*
 
 # Real patient PDFs (do not commit)
 Lab_report_Testing.pdf
@@ -40,6 +45,7 @@ LaB_report_sample_2.pdf
 test-pdfs/
 *.pdf
 !data/sample-report.pdf
+!HearMyReport-Pitch-Deck.pdf
 
 # vercel
 .vercel
