@@ -1,22 +1,16 @@
+// server-only: imports database and email provider; never import from client components.
 import { db } from "@/db";
 import { associates } from "@/db/schema";
 import { decryptField } from "@/lib/crypto";
 import { eq } from "drizzle-orm";
-import { TestResult } from "../../types/domain";
+import type { AlertNotificationResult, TestResult } from "../../types/domain";
 import { emailProvider } from "../providers";
+
+export type { AlertNotificationResult };
 
 // Rate limiting: User ID -> array of timestamps of emails sent within the last hour
 const userEmailRateLimits = new Map<string, number[]>();
 const MAX_EMAILS_PER_USER_PER_HOUR = 3;
-
-export interface AlertNotificationResult {
-  hasAssociate: boolean;
-  optedIn: boolean;
-  associateName?: string;
-  emailSent: boolean;
-  whatsappUrl: string;
-  smsUrl: string;
-}
 
 export function formatIndianPhone(phone: string): string {
   const digits = phone.replace(/\D/g, "");

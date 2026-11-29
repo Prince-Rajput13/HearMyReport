@@ -1,4 +1,5 @@
-import { boolean, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import type { BriefingParagraph, BriefingSentence } from "@/types/domain";
 
 // ==========================================
 // BETTER AUTH TABLES
@@ -87,6 +88,8 @@ export const reportSessions = pgTable("reportSessions", {
   pdfFileName: text("pdfFileName"),
   pdfBase64: text("pdfBase64"),
   parsedReportJson: text("parsedReportJson"),
+  briefingParagraphs: jsonb("briefingParagraphs").$type<BriefingParagraph[]>(),
+  templateSentences: jsonb("templateSentences").$type<BriefingSentence[]>(),
   createdAt: timestamp("createdAt").notNull().defaultNow(),
 });
 

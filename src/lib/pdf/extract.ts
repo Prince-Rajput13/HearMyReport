@@ -1,10 +1,15 @@
+// server-only: imports Node fs/path/url and pdfjs-dist; never import from client components.
 import * as fs from "fs";
 import * as path from "path";
 import * as url from "url";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 import { computeDeviationLevel } from "../../config/clinical-rules";
+import { inferClinicalPanel } from "../engine/panel";
 import { AgeBucket, ReportMetadata, TestResult, UnparsedRow } from "../../types/domain";
 import { evaluateTestStatus, parseReferenceRange } from "./parse-ranges";
+import { HEADER_PATTERNS, FOOTER_PATTERNS } from "./patterns";
+
+export { HEADER_PATTERNS, FOOTER_PATTERNS };
 
 // Remap Microsoft Print-to-PDF Private Use Area Unicode (U+F020..U+F0FF) to ASCII
 export function remapPrivateUseChars(str: string): string {
@@ -19,61 +24,6 @@ export function remapPrivateUseChars(str: string): string {
   }
   return out;
 }
-
-export const HEADER_PATTERNS = [
-  /\bpatient\s+information\b/i,
-  /\bsample\s+information\b/i,
-  /\bclient\/location\s+information\b/i,
-  /\bpassport\s+no\b/i,
-  /\blaboratory\s+test\s+report\b/i,
-  /\bscan\s+qr\s+code\b/i,
-  /\breport\s+authenticity\b/i,
-  /\bname\s*[:]\s*/i,
-  /\blab\s*id\b/i,
-  /\blab\s*no\b/i,
-  /\bregistration\s+on\b/i,
-  /\bsex\s*\/\s*age\b/i,
-  /\bage\s*\/\s*sex\b/i,
-  /\bage\s*\/\s*gender\b/i,
-  /\bref\.?\s*id\b/i,
-  /\bref\.?\s*by\b/i,
-  /\bsample\s*type\b/i,
-  /\bcollected\s*(?:at|on)?\s*[:]/i,
-  /\breported\s*(?:at|on)?\s*[:]/i,
-  /\bprocess(?:ed)?\s*at\b/i,
-  /\bapproved\s*on\b/i,
-  /\bprinted\s*on\b/i,
-  /\ba\/c\s*status\b/i,
-  /\breport\s*status\b/i,
-  /\bproduction\s*test\s*collection\b/i,
-  /\bnational\s*reference\s*laboratory\b/i,
-  /\bsector\s*-\s*18\b/i,
-  /\brohini\b/i,
-  /\bdelhi\s*110085\b/i,
-  /\btest\s+report\b/i,
-  /\bmc-2202\b/i,
-  /\blocation\s*:\b/i,
-];
-
-export const FOOTER_PATTERNS = [
-  /\bthis\s+is\s+an\s+electronically\s+authenticated\s+report\b/i,
-  /\b#\s*referred\s*test\b/i,
-  /\bpage\s+\d+\s+of\s+\d+\b/i,
-  /\b\*\*\*\s*end\s+of\s+report\s*\*\*\*/i,
-  /\bend\s+of\s+report\b/i,
-  /\bm\.d\.?\s+pathology\b/i,
-  /\bmd\s+path\b/i,
-  /\bpathologist\b/i,
-  /\bdr\.\s*[a-z]+/i,
-  /\bdr\.[a-z]+/i,
-  /\bdoctor\s+signature\b/i,
-  /\bverified\s+by\b/i,
-  /\btechnologist\b/i,
-  /\bconsultant\b/i,
-  /\bnot\s+valid\s+for\s+medico-legal\b/i,
-  /\bconditions\s+of\s+reporting\b/i,
-  /\b\*z\d+\*\b/i,
-];
 
 export function isHeaderLine(text: string, y: number, pageHeight: number): boolean {
   if (y < pageHeight * 0.45) return false;
@@ -393,15 +343,77 @@ export function isNoteOrTechnicalRow(text: string): boolean {
   return false;
 }
 
-export function isInstrumentOrChromatogramPage(pageText: string): boolean {
-  const lower = pageText.toLowerCase();
-  return (
-    (lower.includes("bio-rad") && lower.includes("peak")) ||
-    (lower.includes("chromatogram") && lower.includes("retention time")) ||
-    (lower.includes("variant ii") && lower.includes("area %")) ||
-    (lower.includes("calibrated area") && lower.includes("retention time")) ||
-    (lower.includes("peak name") && lower.includes("retention time"))
+const ABSOLUTE_COUNT_NAMES: Record<string, string> = {
+  neutrophil: "Absolute Neutrophil Count (ANC)",
+  lymphocyte: "Absolute Lymphocyte Count (ALC)",
+  eosinophil: "Absolute Eosinophil Count (AEC)",
+  monocyte: "Absolute Monocyte Count (AMC)",
+  basophil: "Absolute Basophil Count (ABC)",
+};
+
+function extractAbsoluteCountFromRow(
+  testName: string,
+  rawRangeStr: string
+): {
+  cleanRange: string;
+  absResult?: {
+    name: string;
+    value: number | string;
+    unit: string;
+    range: string;
+  };
+} {
+  const lowerName = testName.toLowerCase();
+  const matchedKey = Object.keys(ABSOLUTE_COUNT_NAMES).find((k) => lowerName.includes(k));
+  if (!matchedKey) {
+    return { cleanRange: rawRangeStr };
+  }
+
+  // Look for pattern like "<firstRange> <absVal> <absUnit> <absRange>" in rawRangeStr
+  // e.g. "40 - 70 7716 /cmm 2000 - 6700" or "40.0 - 70.0 7716 /cumm 2000 - 6700"
+  const absMatch = rawRangeStr.match(
+    /^([\d.]+\s*(?:-|to)\s*[\d.]+)\s+([<>]?\s*[\d.]+)\s*(\/c?mm|\/cumm|cells\/(?:cumm|mcL|uL)|\/uL|\/mcL|cumm|cmm)\s*([\d.]+\s*(?:-|to)\s*[\d.]+|[<>]?\s*[\d.]+.*)$/i
   );
+
+  if (absMatch) {
+    const cleanRange = absMatch[1].trim();
+    const absVal = absMatch[2].trim();
+    const absUnit = absMatch[3].trim();
+    const absRange = absMatch[4].trim();
+
+    return {
+      cleanRange,
+      absResult: {
+        name: ABSOLUTE_COUNT_NAMES[matchedKey],
+        value: absVal,
+        unit: absUnit,
+        range: absRange,
+      },
+    };
+  }
+
+  const trailingAbsMatch = rawRangeStr.match(
+    /(?:^|\s+)([<>]?\s*[\d.]+)\s*(\/c?mm|\/cumm|cells\/(?:cumm|mcL|uL)|\/uL|\/mcL)\s*([\d.]+\s*(?:-|to)\s*[\d.]+)$/i
+  );
+  if (trailingAbsMatch) {
+    const fullMatched = trailingAbsMatch[0];
+    const cleanRange = rawRangeStr.slice(0, rawRangeStr.length - fullMatched.length).trim();
+    const absVal = trailingAbsMatch[1].trim();
+    const absUnit = trailingAbsMatch[2].trim();
+    const absRange = trailingAbsMatch[3].trim();
+
+    return {
+      cleanRange: cleanRange || rawRangeStr,
+      absResult: {
+        name: ABSOLUTE_COUNT_NAMES[matchedKey],
+        value: absVal,
+        unit: absUnit,
+        range: absRange,
+      },
+    };
+  }
+
+  return { cleanRange: rawRangeStr };
 }
 
 interface RawTextItem {
@@ -559,11 +571,6 @@ export class DefaultPDFExtractor implements PDFExtractor {
         continue;
       }
 
-      // Check if instrument-only or chromatogram page
-      if (isInstrumentOrChromatogramPage(pageFullText)) {
-        continue;
-      }
-
       // Group items into rows with 4pt y-tolerance
       const rows: TextRow[] = [];
       items.sort((a, b) => b.y - a.y || a.x - b.x);
@@ -588,17 +595,19 @@ export class DefaultPDFExtractor implements PDFExtractor {
 
       const testsCountBefore = tests.length;
       let inTableSection = false;
+      let inNotesSection = false;
       let pendingTestResult: Partial<TestResult> | null = null;
+      let pendingBlockName: { name: string; y: number; method?: string } | null = null;
       let hasTableHeaders = false;
 
-      let colX_name_max = 235;
-      let colX_res_min = 235;
-      let colX_res_max = 340;
-      let colX_flag_min = 330;
-      let colX_flag_max = 375;
-      let colX_unit_min = 370;
-      let colX_unit_max = 445;
-      let colX_range_min = 445;
+      let colX_name_max = 220;
+      let colX_res_min = 220;
+      let colX_res_max = 330;
+      let colX_flag_min = 320;
+      let colX_flag_max = 365;
+      let colX_unit_min = 360;
+      let colX_unit_max = 440;
+      let colX_range_min = 440;
 
       for (let rIdx = 0; rIdx < rows.length; rIdx++) {
         const row = rows[rIdx];
@@ -612,37 +621,74 @@ export class DefaultPDFExtractor implements PDFExtractor {
           continue;
         }
 
-        // Step 4.c: Notes and technical sections
+        // Step 4.c: Classify everything under Interpretation, Limitations, Explanation, Reference headings as notes until the next table header
+        if (
+          lowerRowText.startsWith("interpretation") ||
+          lowerRowText.startsWith("explanation") ||
+          lowerRowText.startsWith("limitations") ||
+          lowerRowText.startsWith("reference:") ||
+          lowerRowText.startsWith("clinical significance") ||
+          /^note\s*:/i.test(lowerRowText) ||
+          /^comments?\s*:/i.test(lowerRowText)
+        ) {
+          inNotesSection = true;
+          inTableSection = false;
+          continue;
+        }
+
         if (isNoteOrTechnicalRow(row.text)) {
           continue;
         }
 
         // Detect column headers and update coordinate boundaries
-        if (
-          (lowerRowText.includes("test") || lowerRowText.includes("investigation") || lowerRowText.includes("parameter")) &&
-          (lowerRowText.includes("result") || lowerRowText.includes("observed") || lowerRowText.includes("value"))
-        ) {
+        const isHeaderCandidate =
+          (/\b(?:test|investigation|parameter|analyte|component)\b/i.test(lowerRowText) ||
+           /\b(?:hb\s+electrophoresis|hemoglobin\s+typing)\b/i.test(lowerRowText)) &&
+          /\b(?:results?|observed|value|values|%|area)\b/i.test(lowerRowText);
+
+        if (isHeaderCandidate) {
           inTableSection = true;
           hasTableHeaders = true;
+          inNotesSection = false;
 
-          const resHeader = row.items.find((it) => /\b(results?|observed|value)\b/i.test(it.str));
-          const unitHeader = row.items.find((it) => /\b(units?)\b/i.test(it.str));
-          const rangeHeader = row.items.find((it) => /\b(bio|ref|interval)\b/i.test(it.str));
+          const resHeader = row.items.find((it) => /\b(results?|observed|value|values)\b/i.test(it.str));
+          const unitHeader = row.items.find((it) => /\b(units?|%)\b/i.test(it.str));
+          const rangeHeader = row.items.find((it) => /\b(bio|ref|interval|range)\b/i.test(it.str));
 
           if (resHeader) {
-            colX_name_max = Math.max(180, resHeader.x - 10);
+            // Derive column x-bands from the header row of each table on each page, never clamped to 180!
+            colX_name_max = Math.max(50, resHeader.x - 5);
             colX_res_min = colX_name_max;
+
+            if (unitHeader && unitHeader.x > resHeader.x) {
+              colX_res_max = unitHeader.x - 3;
+              colX_flag_min = Math.max(colX_res_min + 30, unitHeader.x - 35);
+              colX_flag_max = unitHeader.x + 8;
+              colX_unit_min = unitHeader.x - 5;
+              colX_unit_max = rangeHeader && rangeHeader.x > unitHeader.x ? rangeHeader.x - 8 : unitHeader.x + 80;
+            } else if (rangeHeader && rangeHeader.x > resHeader.x) {
+              colX_res_max = rangeHeader.x - 5;
+              colX_flag_min = Math.max(colX_res_min + 30, rangeHeader.x - 35);
+              colX_flag_max = rangeHeader.x;
+              colX_unit_min = rangeHeader.x;
+              colX_unit_max = rangeHeader.x;
+            } else {
+              colX_res_max = resHeader.x + 80;
+              colX_unit_min = colX_res_max;
+              colX_unit_max = colX_res_max;
+            }
+
+            if (rangeHeader && rangeHeader.x > resHeader.x) {
+              colX_range_min = rangeHeader.x - 8;
+            } else {
+              colX_range_min = 9999; // Rows without a reference range are valid "no range printed" results
+            }
           }
-          if (unitHeader) {
-            colX_res_max = unitHeader.x - 5;
-            colX_flag_min = Math.max(colX_res_min + 50, unitHeader.x - 40);
-            colX_flag_max = unitHeader.x + 10;
-            colX_unit_min = unitHeader.x - 5;
-            colX_unit_max = rangeHeader ? rangeHeader.x - 10 : 450;
-          }
-          if (rangeHeader) {
-            colX_range_min = rangeHeader.x - 10;
-          }
+          continue;
+        }
+
+        // If currently in an interpretation/notes section, skip until next table header
+        if (inNotesSection) {
           continue;
         }
 
@@ -653,11 +699,6 @@ export class DefaultPDFExtractor implements PDFExtractor {
           lowerRowText.includes("verified by")
         ) {
           inTableSection = false;
-          continue;
-        }
-
-        // Skip method sub-lines
-        if (isMethodRow(row.text)) {
           continue;
         }
 
@@ -722,23 +763,36 @@ export class DefaultPDFExtractor implements PDFExtractor {
 
         // Fallback sanitization: strip trailing standalone flag and method phrases
         const sanitized = sanitizeTestDisplayName(rawNameStr);
-        const testName = sanitized.cleanName;
+        let testName = sanitized.cleanName;
         if (sanitized.method && !methodStr) methodStr = sanitized.method;
         if (sanitized.flag && !extractedFlag) extractedFlag = sanitized.flag;
 
-        const rawResult = resultItems.map((i) => i.str).join(" ").trim();
+        let rawResult = resultItems.map((i) => i.str).join(" ").trim();
         const rawFlag = extractedFlag;
-        const unit = unitItems.map((i) => i.str).join(" ").trim();
-        const rawRange = rangeItems.map((i) => i.str).join(" ").trim();
+        let unit = unitItems.map((i) => i.str).join(" ").trim();
+        let rawRange = rangeItems.map((i) => i.str).join(" ").trim();
 
-        // Detect panel titles (e.g. COMPLETE BLOOD COUNT, LIPID PROFILE, HEART HEALTH SCREEN)
-        if (testName.length >= 3 && !rawResult && !unit && !rawRange) {
+        // Check if this row is part of a multi-line test row block (e.g. Page 13 Vitamin B12 with method CLIA)
+        if (pendingBlockName && Math.abs(pendingBlockName.y - row.y) <= 35) {
+          const isRowOnlyMethod = isMethodRow(row.text) || (testName.length > 0 && KNOWN_METHOD_TERMS.some((m) => testName.toLowerCase() === m));
+          if (isRowOnlyMethod && rawResult.length === 0) {
+            pendingBlockName.method = pendingBlockName.method || row.text.trim();
+            continue;
+          }
+          if (rawResult.length > 0 && (testName.length === 0 || isRowOnlyMethod)) {
+            testName = pendingBlockName.name;
+            if (!methodStr && pendingBlockName.method) methodStr = pendingBlockName.method;
+            pendingBlockName = null;
+          }
+        }
+
+        // Check if this row has test name but NO result (potential start of multi-line row block)
+        if (testName.length >= 2 && !rawResult && !unit && !rawRange) {
+          pendingBlockName = { name: testName, y: row.y, method: methodStr };
           continue;
         }
 
         // Detect pending test rows vs unparsed rows
-        // RESULT_PENDING applies ONLY when report status is Interim or report lists "Result/s to follow"
-        // On a Final report a blank result is "couldn't read this value" and counts as unparsed, never pending.
         const isBlankOrAwaited =
           !rawResult ||
           /^(?:pending|result\/?s?\s+to\s+follow|sample\s+received|in\s+process|please\s+refer|awaited|--|-|n\/a)$/i.test(
@@ -784,7 +838,7 @@ export class DefaultPDFExtractor implements PDFExtractor {
             });
             continue;
           } else {
-            // Final report with blank result: "couldn't read this value", counts as unparsed, NEVER pending
+            // Final report with blank result: "couldn't read this value", counts as unparsed
             unparsedRows.push({
               rawText: `${testName} [blank] ${unit} ${rawRange}`.trim(),
               pageNumber: pageNum,
@@ -800,15 +854,63 @@ export class DefaultPDFExtractor implements PDFExtractor {
           continue;
         }
 
+        // Check if this row is an unnamed absolute count row following a differential leukocyte test
+        if (
+          testName.length === 0 &&
+          rawResult.length > 0 &&
+          /\b(?:\/c?mm|\/cumm|cells\/(?:cumm|mcL|uL)|\/uL|\/mcL)\b/i.test(unit) &&
+          tests.length > 0
+        ) {
+          const lastTest = tests[tests.length - 1];
+          const lowerLast = lastTest.name.toLowerCase();
+          const matchedKey = Object.keys(ABSOLUTE_COUNT_NAMES).find((k) => lowerLast.includes(k));
+          if (matchedKey) {
+            const absName = ABSOLUTE_COUNT_NAMES[matchedKey];
+            const { canonicalName: absCanonical, ageSensitive: absAgeSensitive } = resolveCanonicalTest(absName);
+            const { valueRaw: absValRaw, valueNum: absValNum, reportFlag: absFlag } = parseResultField(rawResult, rawFlag);
+            finalizeTest(
+              {
+                name: absName,
+                canonicalName: absCanonical,
+                value: absValRaw,
+                numericValue: absValNum,
+                unit,
+                referenceRangeText: rawRange,
+                flag: absFlag,
+                flagFromReport: absFlag,
+                ageSensitive: absAgeSensitive,
+                pageNumber: pageNum,
+                bbox: {
+                  page: pageNum,
+                  x: 0,
+                  y: row.y,
+                  width: 500,
+                  height: 12,
+                },
+              },
+              effectiveAgeBucket,
+              pageNum,
+              tests
+            );
+            continue;
+          }
+        }
+
         // If we found a valid result
         if (testName.length >= 2 && rawResult.length > 0) {
+          pendingBlockName = null;
+
+          // Check if this row also contains an absolute count result (Page 1 side-by-side)
+          const { cleanRange, absResult } = extractAbsoluteCountFromRow(testName, rawRange);
+          rawRange = cleanRange;
+
           // Commit previous pending if any
           if (pendingTestResult && pendingTestResult.name) {
             finalizeTest(pendingTestResult, effectiveAgeBucket, pageNum, tests);
             pendingTestResult = null;
           }
 
-          // Parse numeric or qualitative value and normalize flags (H, L, Greek Eta Η)
+          // Parse numeric or qualitative value and normalize flags
           const { valueRaw, valueNum, reportFlag } = parseResultField(rawResult, rawFlag);
           const { canonicalName, ageSensitive } = resolveCanonicalTest(testName);
           const parsedRange = parseReferenceRange(rawRange);
@@ -847,6 +949,36 @@ export class DefaultPDFExtractor implements PDFExtractor {
 
           finalizeTest(pendingTestResult, effectiveAgeBucket, pageNum, tests);
           pendingTestResult = null;
+
+          // If an absolute count result was also present on this row, finalize it immediately
+          if (absResult) {
+            const { canonicalName: absCanonical, ageSensitive: absAgeSensitive } = resolveCanonicalTest(absResult.name);
+            const { valueRaw: absValRaw, valueNum: absValNum, reportFlag: absFlag } = parseResultField(String(absResult.value));
+            finalizeTest(
+              {
+                name: absResult.name,
+                canonicalName: absCanonical,
+                value: absValRaw,
+                numericValue: absValNum,
+                unit: absResult.unit,
+                referenceRangeText: absResult.range,
+                flag: absFlag,
+                flagFromReport: absFlag,
+                ageSensitive: absAgeSensitive,
+                pageNumber: pageNum,
+                bbox: {
+                  page: pageNum,
+                  x: minX,
+                  y: minY,
+                  width: maxX - minX,
+                  height: maxY - minY,
+                },
+              },
+              effectiveAgeBucket,
+              pageNum,
+              tests
+            );
+          }
         }
       }
 
@@ -967,6 +1099,7 @@ function finalizeTest(
     pageNumber: pageNum,
     ageSensitive: candidate.ageSensitive ?? false,
     ageStraddleNote,
+    panel: candidate.panel || inferClinicalPanel(candidate.name, candidate.canonicalName),
     bbox: candidate.bbox,
   });
 }

@@ -1,3 +1,4 @@
+// server-only: calls server LLM safety net; never import from client components.
 import { GoogleGenAI } from "@google/genai";
 import { EMERGENCY_SYMPTOMS, EMERGENCY_SYMPTOMS_REGEX } from "../../config/clinical-rules";
 import { GEMINI_LLM_MODEL } from "../../config/models";

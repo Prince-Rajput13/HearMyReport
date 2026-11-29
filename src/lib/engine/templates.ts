@@ -4,7 +4,10 @@ export const DISCLAIMER_TEXT = "I explain what your report says. I am not a doct
 
 export const QA_PROMPT_TEXT = "You can now press the microphone button and ask questions about any test in your report.";
 
-export function buildHeaderSentence(reportLabel?: string): string {
+export function buildHeaderSentence(totalResults?: number, totalPages?: number, reportLabel?: string): string {
+  if (totalResults !== undefined && totalPages !== undefined && totalResults > 0) {
+    return `This report has ${totalResults} results on ${totalPages} pages.`;
+  }
   const label = reportLabel || "diagnostic lab report";
   return `This is a ${label} with tests performed by the laboratory.`;
 }
@@ -33,12 +36,25 @@ export function buildHeadlineCountsSentence(
   return `Of the ${totalTests} tests I could read, ${normalCount} are within the report's normal range and ${abnormalCount} are outside the range${criticalPart}${pendingPart}.`;
 }
 
+export function formatPagesList(pageNumbers: number[]): string {
+  const uniquePages = Array.from(new Set(pageNumbers)).sort((a, b) => a - b);
+  if (uniquePages.length === 0) return "";
+  if (uniquePages.length <= 4) {
+    if (uniquePages.length === 1) return `page ${uniquePages[0]}`;
+    if (uniquePages.length === 2) return `pages ${uniquePages[0]} and ${uniquePages[1]}`;
+    return `pages ${uniquePages.slice(0, -1).join(", ")} and ${uniquePages[uniquePages.length - 1]}`;
+  } else {
+    const first4 = uniquePages.slice(0, 4);
+    const first4Str = `${first4.slice(0, -1).join(", ")} and ${first4[first4.length - 1]}`;
+    return `${uniquePages.length} pages including ${first4Str}`;
+  }
+}
+
 export function buildSkippedRowsSentence(unparsedRows: UnparsedRow[]): string | null {
   if (unparsedRows.length === 0) return null;
-  const count = unparsedRows.length;
-  const pages = Array.from(new Set(unparsedRows.map((r) => r.pageNumber))).join(", ");
-  const rowWord = count === 1 ? "row" : "rows";
-  return `I couldn't read ${count} ${rowWord} on page ${pages}. I skipped it instead of guessing.`;
+  const pageNumbers = unparsedRows.map((r) => r.pageNumber);
+  const pagesText = formatPagesList(pageNumbers);
+  return `Some lines on ${pagesText} could not be matched to a test, so they are not in this briefing. Please check those pages in your original report.`;
 }
 
 export function buildScannedPagesSentence(scannedPages?: number[]): string | null {
@@ -47,14 +63,33 @@ export function buildScannedPagesSentence(scannedPages?: number[]): string | nul
   return `Page ${pages} is a scanned image, so I couldn't read it. Please check it with your doctor.`;
 }
 
+export function formatSpokenValue(val: string | number): string {
+  const s = String(val).trim();
+  if (s.startsWith("<=")) {
+    return s.replace(/^<=\s*/, "less than or equal to ");
+  }
+  if (s.startsWith("<")) {
+    return s.replace(/^<\s*/, "less than ");
+  }
+  if (s.startsWith(">=")) {
+    return s.replace(/^>=\s*/, "greater than or equal to ");
+  }
+  if (s.startsWith(">")) {
+    return s.replace(/^>\s*/, "greater than ");
+  }
+  return s;
+}
+
 export function buildCriticalAlertSentence(test: TestResult): string {
   const displayName = test.canonicalName || test.name.replace(/\s*\([^)]*\)/g, "").trim();
-  return `First, an urgent result: your ${displayName} is ${test.value} ${test.unit}, which is marked critical on page ${test.pageNumber}.`;
+  const spokenVal = formatSpokenValue(test.value);
+  return `First, an urgent result: your ${displayName} is ${spokenVal} ${test.unit}, which is marked critical on page ${test.pageNumber}.`;
 }
 
 export function buildFactualResultSentence(test: TestResult): string {
   const displayName = test.canonicalName || test.name.replace(/\s*\([^)]*\)/g, "").trim();
   const unitPart = test.unit ? ` ${test.unit}` : "";
+  const spokenVal = formatSpokenValue(test.value);
 
   // Headline tier range (e.g. "optimal range of under 100" or "range of 74 to 106")
   let rangePhrase = "the expected range";
@@ -79,7 +114,7 @@ export function buildFactualResultSentence(test: TestResult): string {
     else if (test.deviationLevel === "MODERATE") plainDeviation = "above";
     else if (test.deviationLevel === "MARKED" || test.deviationLevel === "CRITICAL") plainDeviation = "well above";
 
-    return `Your ${displayName} is ${test.value}${unitPart}, ${plainDeviation} ${rangePhrase}.`;
+    return `Your ${displayName} is ${spokenVal}${unitPart}, ${plainDeviation} ${rangePhrase}.`;
   }
 
   if (test.status === "LOW") {
@@ -88,14 +123,14 @@ export function buildFactualResultSentence(test: TestResult): string {
     else if (test.deviationLevel === "MODERATE") plainDeviation = "below";
     else if (test.deviationLevel === "MARKED" || test.deviationLevel === "CRITICAL") plainDeviation = "well below";
 
-    return `Your ${displayName} is ${test.value}${unitPart}, ${plainDeviation} ${rangePhrase}.`;
+    return `Your ${displayName} is ${spokenVal}${unitPart}, ${plainDeviation} ${rangePhrase}.`;
   }
 
   if (test.status === "NORMAL") {
-    return `Your ${displayName} is ${test.value}${unitPart}, within ${rangePhrase}.`;
+    return `Your ${displayName} is ${spokenVal}${unitPart}, within ${rangePhrase}.`;
   }
 
-  return `Your ${displayName} is ${test.value}${unitPart}. The status is unspecified on this report.`;
+  return `Your ${displayName} is ${spokenVal}${unitPart}. The status is unspecified on this report.`;
 }
 
 export function buildExplanationFrame(
@@ -127,20 +162,50 @@ export function assembleBriefingSentences(
   unparsedRows: UnparsedRow[],
   reportLabel?: string,
   scannedPages?: number[],
-  metadata?: ReportMetadata
+  metadata?: ReportMetadata,
+  totalPages?: number
 ): BriefingSentence[] {
   const sentences: BriefingSentence[] = [];
   let idx = 1;
 
-  // 1. Report type/date header
+  const computedPages = totalPages || Math.max(
+    ...tests.map((t) => t.pageNumber),
+    ...unparsedRows.map((r) => r.pageNumber),
+    ...(scannedPages || []),
+    1
+  );
+
+  // 1. Overview sentence ("This report has {N} results on {P} pages.")
   sentences.push({
     id: `briefing-${idx++}`,
     kind: "HEADER",
-    text: buildHeaderSentence(reportLabel),
+    text: buildHeaderSentence(tests.length, computedPages, reportLabel),
     verified: true,
   });
 
-  // 2. Pending results announcement (if report is interim or pending results exist)
+  // 2. Unmatched lines notice right after overview sentence
+  const skippedText = buildSkippedRowsSentence(unparsedRows);
+  if (skippedText) {
+    sentences.push({
+      id: `briefing-${idx++}`,
+      kind: "SKIPPED",
+      text: skippedText,
+      verified: true,
+    });
+  }
+
+  // 3. Scanned pages notice (if any)
+  const scannedText = buildScannedPagesSentence(scannedPages);
+  if (scannedText) {
+    sentences.push({
+      id: `briefing-${idx++}`,
+      kind: "SKIPPED",
+      text: scannedText,
+      verified: true,
+    });
+  }
+
+  // 4. Pending results announcement (if report is interim or pending results exist)
   const pendingTests = tests.filter((t) => t.status === "RESULT_PENDING");
   if (pendingTests.length > 0) {
     const isInterim = metadata?.status === "Interim";
@@ -155,28 +220,7 @@ export function assembleBriefingSentences(
     });
   }
 
-  // 3. Honest Unreadable Content First: Scanned pages and skipped rows notice
-  const scannedText = buildScannedPagesSentence(scannedPages);
-  if (scannedText) {
-    sentences.push({
-      id: `briefing-${idx++}`,
-      kind: "SKIPPED",
-      text: scannedText,
-      verified: true,
-    });
-  }
-
-  const skippedText = buildSkippedRowsSentence(unparsedRows);
-  if (skippedText) {
-    sentences.push({
-      id: `briefing-${idx++}`,
-      kind: "SKIPPED",
-      text: skippedText,
-      verified: true,
-    });
-  }
-
-  // 4. Headline counts ("Of the [N] tests I could read...")
+  // 5. Headline counts ("Of the [N] tests I could read...")
   const abnormalTests = tests.filter((t) => t.status === "HIGH" || t.status === "LOW");
   const criticalTests = tests.filter((t) => t.deviationLevel === "CRITICAL");
   sentences.push({

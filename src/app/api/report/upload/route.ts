@@ -4,13 +4,16 @@ import { historyItems, reportSessions } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { encryptField } from "@/lib/crypto";
 import { notifyCloseAssociate } from "@/lib/alerts/notify";
-import { generateRAGBriefing } from "@/lib/engine/rag-briefing";
-import { assembleBriefingSentences } from "@/lib/engine/templates";
+import {
+  buildDeterministicBriefingParagraphs,
+  generateNarratedBriefing,
+} from "@/lib/engine/rag-briefing";
 import { DefaultPDFExtractor } from "@/lib/pdf/extract";
 import { sessionStore } from "@/lib/session-store";
-import { verifyBatchSentences } from "@/lib/voice/verify";
+import { verifyBatchParagraphs } from "@/lib/voice/verify";
 import { AgeBucket } from "@/types/domain";
 import * as crypto from "crypto";
+import { eq } from "drizzle-orm";
 import * as fs from "fs";
 import { headers } from "next/headers";
 import { NextResponse } from "next/server";
@@ -138,24 +141,40 @@ export async function POST(req: Request) {
       );
     }
 
-    // 4. Assemble Grounded RAG Spoken Briefing (with deterministic fallback)
-    const briefingSentences = await generateRAGBriefing({
+    // 4. Assemble Narrated Briefing Paragraphs (Gemini LLM + deterministic fallback) & Template Facts
+    const { paragraphs: rawParagraphs, templateSentences } = await generateNarratedBriefing({
       tests: extractResult.tests,
       unparsedRows: extractResult.unparsedRows,
       reportLabel,
       scannedPages: extractResult.scannedPages,
+      metadata: extractResult.metadata,
     });
 
-    // 5. Pipelined Briefing Audio Verification:
-    // Sections 1-2 (Disclaimer, Header, Counts) verified immediately for zero-wait playback; remaining verified in background
-    const sessionId = crypto.randomUUID();
-    const initialBatch = briefingSentences.slice(0, 3);
-    const remainingBatch = briefingSentences.slice(3);
+    const deterministicParagraphs = buildDeterministicBriefingParagraphs(
+      extractResult.tests,
+      extractResult.unparsedRows,
+      reportLabel,
+      extractResult.scannedPages,
+      extractResult.metadata,
+      extractResult.totalPages
+    );
 
-    const verifiedInitial = await verifyBatchSentences(initialBatch, 4, sessionId);
-    const verifiedBriefing: import("@/types/domain").BriefingSentence[] = [
-      ...verifiedInitial,
-      ...remainingBatch,
+    // 5. Pipelined Briefing Audio Verification (Per Paragraph):
+    // Paragraphs 0-1 verified synchronously for fast start; remaining verified in background
+    const sessionId = crypto.randomUUID();
+    const initialParagraphs = rawParagraphs.slice(0, 2);
+    const remainingParagraphs = rawParagraphs.slice(2);
+
+    const verifiedInitialParagraphs = await verifyBatchParagraphs(
+      initialParagraphs,
+      deterministicParagraphs,
+      extractResult.tests,
+      2,
+      sessionId
+    );
+    const verifiedParagraphs = [
+      ...verifiedInitialParagraphs,
+      ...remainingParagraphs,
     ];
 
     // 6. Generate Session and Save strictly in In-Memory Store
@@ -164,22 +183,37 @@ export async function POST(req: Request) {
       userId,
       ageBucket: requestedAgeBucket,
       reportLabel,
+      metadata: extractResult.metadata,
       tests: extractResult.tests,
       unparsedRows: extractResult.unparsedRows,
       scannedPages: extractResult.scannedPages,
-      briefingSentences: verifiedBriefing,
+      briefingSentences: templateSentences,
+      briefingParagraphs: verifiedParagraphs,
     });
 
-    // Pipelined background verification for remaining items
-    if (remainingBatch.length > 0) {
-      verifyBatchSentences(remainingBatch, 4, sessionId)
-        .then((verifiedRemaining) => {
+    // Pipelined background verification for remaining paragraphs (and persist updated clipIds to DB)
+    if (remainingParagraphs.length > 0) {
+      verifyBatchParagraphs(
+        remainingParagraphs,
+        deterministicParagraphs,
+        extractResult.tests,
+        3,
+        sessionId
+      )
+        .then(async (verifiedRemaining) => {
+          const fullVerified = [...verifiedInitialParagraphs, ...verifiedRemaining];
           const current = sessionStore.getSession(sessionId);
           if (current) {
             sessionStore.updateSession(sessionId, {
-              briefingSentences: [...verifiedInitial, ...verifiedRemaining],
+              briefingParagraphs: fullVerified,
             });
           }
+          try {
+            await db
+              .update(reportSessions)
+              .set({ briefingParagraphs: fullVerified })
+              .where(eq(reportSessions.id, sessionId));
+          } catch {}
         })
         .catch(() => {});
     }
@@ -195,11 +229,14 @@ export async function POST(req: Request) {
         reportLabel,
         pdfFileName: reportLabel.toLowerCase().endsWith(".pdf") ? reportLabel : `${reportLabel}.pdf`,
         pdfBase64: pdfBuffer.toString("base64"),
+        briefingParagraphs: verifiedParagraphs,
+        templateSentences,
         parsedReportJson: JSON.stringify({
           tests: extractResult.tests,
           unparsedRows: extractResult.unparsedRows,
           scannedPages: extractResult.scannedPages,
-          briefing: verifiedBriefing,
+          briefing: templateSentences,
+          briefingParagraphs: verifiedParagraphs,
           metadata: extractResult.metadata,
           reportLabel,
         }),
@@ -210,9 +247,9 @@ export async function POST(req: Request) {
       console.warn("Could not persist reportSession to DB (running offline/in-memory):", dbErr);
     }
 
-    // 7b. Persist briefing sentences as history items
+    // 7b. Persist briefing sentences as history items (preserves backwards-compatible history feed)
     try {
-      const briefingHistoryValues = verifiedBriefing.map((sentence) => ({
+      const briefingHistoryValues = templateSentences.map((sentence) => ({
         id: crypto.randomUUID(),
         reportSessionId: sessionId,
         userId,
@@ -230,7 +267,7 @@ export async function POST(req: Request) {
         verified: sentence.verified,
         createdAt: new Date(),
       }));
-      
+
       if (briefingHistoryValues.length > 0) {
         await db.insert(historyItems).values(briefingHistoryValues);
       }
@@ -258,7 +295,8 @@ export async function POST(req: Request) {
       testsCount: extractResult.tests.length,
       criticalCount,
       abnormalCount,
-      briefing: verifiedBriefing,
+      briefing: templateSentences,
+      briefingParagraphs: verifiedParagraphs,
       unparsedRows: extractResult.unparsedRows,
       scannedPages: extractResult.scannedPages,
       tests: extractResult.tests,

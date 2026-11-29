@@ -60,12 +60,21 @@ export async function GET() {
           };
         });
 
+      let parsedFallback: any = {};
+      if (sess.parsedReportJson && (!sess.briefingParagraphs || !sess.templateSentences)) {
+        try {
+          parsedFallback = JSON.parse(sess.parsedReportJson);
+        } catch {}
+      }
+
       return {
         id: sess.id,
         reportLabel: sess.reportLabel,
         pdfFileName: sess.pdfFileName,
         hasPdf: Boolean(sess.pdfBase64),
         hasParsedReport: Boolean(sess.parsedReportJson),
+        briefingParagraphs: sess.briefingParagraphs || parsedFallback.briefingParagraphs || [],
+        templateSentences: sess.templateSentences || parsedFallback.briefing || [],
         createdAt: sess.createdAt,
         items,
       };

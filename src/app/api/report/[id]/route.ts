@@ -51,7 +51,8 @@ export async function GET(
       tests: parsedData.tests || [],
       unparsedRows: parsedData.unparsedRows || [],
       scannedPages: parsedData.scannedPages || [],
-      briefing: parsedData.briefing || [],
+      briefing: session.templateSentences || parsedData.briefing || [],
+      briefingParagraphs: session.briefingParagraphs || parsedData.briefingParagraphs || [],
       metadata: parsedData.metadata || null,
       createdAt: session.createdAt,
     });

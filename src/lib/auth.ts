@@ -1,3 +1,4 @@
+// server-only: Better Auth server instance; never import from client components.
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { betterAuth } from "better-auth";

@@ -1,3 +1,4 @@
+// server-only: imports Node fs/path and server LLM provider; never import from client components.
 import { doubleMetaphone } from "double-metaphone";
 import * as fs from "fs";
 import Fuse from "fuse.js";

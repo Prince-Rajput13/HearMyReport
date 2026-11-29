@@ -1,3 +1,4 @@
+// server-only: imports postgres database client; never import from client components.
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";

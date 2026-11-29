@@ -1,7 +1,11 @@
+// server-only: uses GEMINI_API_KEY; never import from client components.
 import { GoogleGenAI } from "@google/genai";
 import { GEMINI_TTS_MODEL } from "../../config/models";
 import { pcmToWav } from "../voice/wav";
-import { ProviderResult, TTSAudioResult, TTSProvider } from "./types";
+import { ProviderResult, TTSAudioResult, TTSProvider, TTSSynthesizeOptions } from "./types";
+
+export const NURSE_TTS_STYLE_INSTRUCTION =
+  "Speak like a caring nurse explaining results to a patient: calm, warm, unhurried, clear numbers, short natural pauses.";
 
 export class GeminiTTSProvider implements TTSProvider {
   private getClient(): GoogleGenAI | null {
@@ -10,7 +14,24 @@ export class GeminiTTSProvider implements TTSProvider {
     return new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: "v1beta" } });
   }
 
-  async synthesize(text: string): Promise<ProviderResult<TTSAudioResult>> {
+  private buildPromptText(cleanText: string, options?: TTSSynthesizeOptions): string {
+    if (options?.plainTextOnly) {
+      return cleanText;
+    }
+
+    // Gemini 3.8 TTS reads inline instructions aloud, so only attach Director's Notes on 2.5 preview TTS models
+    const lowerModel = GEMINI_TTS_MODEL.toLowerCase();
+    if (lowerModel.includes("3.8")) {
+      return cleanText;
+    }
+
+    return `# DIRECTOR'S NOTES\n${NURSE_TTS_STYLE_INSTRUCTION}\n\n#### TRANSCRIPT\n${cleanText}`;
+  }
+
+  async synthesize(
+    text: string,
+    options?: TTSSynthesizeOptions
+  ): Promise<ProviderResult<TTSAudioResult>> {
     const client = this.getClient();
     if (!client) {
       return {
@@ -20,6 +41,9 @@ export class GeminiTTSProvider implements TTSProvider {
       };
     }
 
+    const cleanText = text.trim();
+    const promptText = this.buildPromptText(cleanText, options);
+
     try {
       const response = await client.models.generateContent({
         model: GEMINI_TTS_MODEL,
@@ -28,7 +52,7 @@ export class GeminiTTSProvider implements TTSProvider {
             role: "user",
             parts: [
               {
-                text: text.trim(),
+                text: promptText,
               },
             ],
           },

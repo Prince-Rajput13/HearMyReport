@@ -1,9 +1,9 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { AlertNotificationResult } from "../lib/alerts/notify";
-import {
-  ActiveSession,
+import type {
   AgeBucket,
+  AlertNotificationResult,
+  BriefingParagraph,
   BriefingSentence,
   Citation,
   TestResult,
@@ -33,10 +33,11 @@ interface ReportStoreState {
   unparsedRows: UnparsedRow[];
   scannedPages: number[];
   briefingSentences: BriefingSentence[];
+  briefingParagraphs: BriefingParagraph[];
   associateAlert: AlertNotificationResult | null;
   demoMode: boolean;
 
-  // Briefing Playback state
+  // Briefing Playback state (tracks paragraph index when briefingParagraphs are loaded)
   currentSentenceIndex: number;
   playbackState: PlaybackState;
 
@@ -59,10 +60,12 @@ interface ReportStoreState {
     unparsedRows?: UnparsedRow[];
     scannedPages?: number[];
     briefingSentences: BriefingSentence[];
+    briefingParagraphs?: BriefingParagraph[];
     associateAlert?: AlertNotificationResult | null;
   }) => void;
   setSentenceIndex: (index: number) => void;
   setPlaybackState: (state: PlaybackState) => void;
+  updateParagraphClip: (paragraphId: string, clipId: string, verified?: boolean) => void;
   setRecordingState: (state: RecordingState) => void;
   incrementFailedAttempts: () => void;
   resetFailedAttempts: () => void;
@@ -86,6 +89,7 @@ export const useReportStore = create<ReportStoreState>()(
       unparsedRows: [],
       scannedPages: [],
       briefingSentences: [],
+      briefingParagraphs: [],
       associateAlert: null,
       demoMode: false,
 
@@ -109,6 +113,7 @@ export const useReportStore = create<ReportStoreState>()(
           unparsedRows: data.unparsedRows || [],
           scannedPages: data.scannedPages || [],
           briefingSentences: data.briefingSentences,
+          briefingParagraphs: data.briefingParagraphs || [],
           associateAlert: data.associateAlert || null,
           currentSentenceIndex: 0,
           playbackState: "IDLE",
@@ -118,6 +123,13 @@ export const useReportStore = create<ReportStoreState>()(
       setSentenceIndex: (index) => set({ currentSentenceIndex: index }),
 
       setPlaybackState: (playbackState) => set({ playbackState }),
+
+      updateParagraphClip: (paragraphId, clipId, verified = true) =>
+        set((state) => ({
+          briefingParagraphs: state.briefingParagraphs.map((p) =>
+            p.id === paragraphId ? { ...p, clipId, verified } : p
+          ),
+        })),
 
       setRecordingState: (recordingState) => set({ recordingState }),
 
@@ -161,6 +173,7 @@ export const useReportStore = create<ReportStoreState>()(
           unparsedRows: [],
           scannedPages: [],
           briefingSentences: [],
+          briefingParagraphs: [],
           associateAlert: null,
           demoMode: false,
           currentSentenceIndex: 0,
@@ -183,6 +196,7 @@ export const useReportStore = create<ReportStoreState>()(
         unparsedRows: state.unparsedRows,
         scannedPages: state.scannedPages,
         briefingSentences: state.briefingSentences,
+        briefingParagraphs: state.briefingParagraphs,
         qaHistory: state.qaHistory,
         demoMode: state.demoMode,
       }),

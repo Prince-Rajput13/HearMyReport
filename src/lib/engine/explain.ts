@@ -1,3 +1,4 @@
+// server-only: imports Node fs/path and server LLM provider; never import from client components.
 import * as fs from "fs";
 import * as path from "path";
 import { INJECTION_KEYWORDS } from "../../config/clinical-rules";

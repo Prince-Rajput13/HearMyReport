@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronRight, FileText, Search, SlidersHorizontal } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Search, SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { NavBar } from "@/components/navbar/NavBar";
+import { BriefingSkeleton } from "@/components/ui/Skeleton";
 import { useSession } from "@/lib/auth-client";
 import { useReportStore } from "@/store/useReportStore";
 import { buildSummary } from "@/lib/engine/summary-selector";
@@ -28,14 +29,12 @@ export default function SummaryPage() {
   const [tableTab, setTableTab] = useState<TableTab>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
 
-  // Auth Guard
   React.useEffect(() => {
     if (!authPending && !session?.user && !demoMode) {
       router.replace("/login");
     }
   }, [session, authPending, demoMode, router]);
 
-  // Build summary from selector
   const summary = useMemo(
     () =>
       buildSummary({
@@ -47,7 +46,6 @@ export default function SummaryPage() {
     [tests, unparsedRows, scannedPages, reportLabel]
   );
 
-  // Filtered tests for compact table
   const tableTests = useMemo(() => {
     let list = summary.validTests;
     if (tableTab === "OUTSIDE") {
@@ -71,35 +69,41 @@ export default function SummaryPage() {
 
   if (authPending) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-cream">
-        <div className="text-ink-muted font-medium">Loading HearMyReport...</div>
+      <div className="min-h-screen flex flex-col bg-cream text-ink">
+        <NavBar />
+        <main className="flex-1 max-w-[720px] mx-auto w-full px-4 sm:px-6 py-8">
+          <BriefingSkeleton />
+        </main>
       </div>
     );
   }
 
-  // If no report loaded
   if (!sessionId || tests.length === 0) {
     return (
       <div className="min-h-screen flex flex-col bg-cream text-ink">
         <NavBar />
-        <main className="flex-1 max-w-xl mx-auto w-full px-4 py-16 flex flex-col items-center justify-center text-center">
-          <div className="w-14 h-14 rounded-panel bg-paper text-rose flex items-center justify-center mb-5 border border-line">
-            <SlidersHorizontal className="w-7 h-7" />
-          </div>
-          <h1 className="font-serif text-3xl font-bold text-ink mb-3">
-            No active report loaded
-          </h1>
-          <p className="text-base text-ink-muted mb-8 leading-relaxed max-w-md">
-            Please load the sample report or upload your pathology PDF on the Briefing page first.
-          </p>
+        <main className="flex-1 max-w-xl mx-auto w-full px-4 py-16 flex flex-col items-start justify-center">
+          <div className="bg-paper rounded-panel border border-line p-6 w-full space-y-5">
+            <div className="w-10 h-10 rounded-control bg-rose-tint text-rose flex items-center justify-center border border-rose-line">
+              <SlidersHorizontal className="w-[18px] h-[18px]" strokeWidth={1.5} />
+            </div>
+            <div className="space-y-2">
+              <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
+                No active report loaded
+              </h1>
+              <p className="text-[16px] text-ink-muted leading-relaxed">
+                Please load the sample report or upload your pathology PDF on the Briefing page first.
+              </p>
+            </div>
 
-          <Link
-            href="/report"
-            className="inline-flex items-center gap-2 py-3 px-6 rounded-control bg-teal text-cream font-semibold text-base hover:opacity-90 transition-opacity focus-visible:outline-teal"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Go to report briefing</span>
-          </Link>
+            <Link
+              href="/report"
+              className="inline-flex h-10 items-center gap-2 px-5 rounded-control bg-rose hover:brightness-92 text-cream font-semibold text-[15px] transition-all duration-150"
+            >
+              <ArrowLeft className="w-[18px] h-[18px]" strokeWidth={1.5} />
+              <span>Go to report briefing</span>
+            </Link>
+          </div>
         </main>
       </div>
     );
@@ -109,26 +113,26 @@ export default function SummaryPage() {
     <div className="min-h-screen flex flex-col bg-cream text-ink pb-24">
       <NavBar />
 
-      <main className="flex-1 max-w-[720px] mx-auto w-full px-4 sm:px-6 py-8 space-y-10">
+      <main className="flex-1 max-w-[720px] mx-auto w-full px-4 sm:px-6 py-8 space-y-8">
         {/* Page Title */}
         <header className="space-y-1 border-b border-line pb-4">
-          <h1 className="font-serif font-bold text-[30px] text-ink leading-tight">
+          <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
             Summary
           </h1>
-          <p className="font-sans text-[14px] text-ink-muted">
-            Editorial findings and complete directory for {reportLabel || "diagnostic report"}.
+          <p className="font-sans text-[15px] text-ink-muted">
+            Point-wise findings and full test table for {reportLabel || "diagnostic report"}.
           </p>
         </header>
 
         {/* 1. About this report */}
         <section aria-labelledby="about-heading" className="space-y-3">
-          <h2 id="about-heading" className="font-serif font-bold text-[22px] text-ink">
+          <h2 id="about-heading" className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink leading-tight">
             About this report
           </h2>
-          <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
+          <ul className="space-y-2 text-ink font-sans text-[18px] leading-[1.65] list-none">
             {summary.aboutBullets.map((bullet, idx) => (
               <li key={idx} className="flex items-start gap-2.5">
-                <span className="text-teal font-bold shrink-0 mt-1">•</span>
+                <span className="text-teal font-bold shrink-0 mt-0.5">•</span>
                 <span>{bullet}</span>
               </li>
             ))}
@@ -138,13 +142,13 @@ export default function SummaryPage() {
         {/* 2. High results */}
         {summary.highResults.length > 0 && (
           <section aria-labelledby="high-heading" className="space-y-3">
-            <h2 id="high-heading" className="font-serif font-bold text-[22px] text-ink">
-              High results ({summary.highResults.length})
+            <h2 id="high-heading" className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink leading-tight">
+              High results (<span className="font-num tabular-nums">{summary.highResults.length}</span>)
             </h2>
-            <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
+            <ul className="space-y-2 text-ink font-sans text-[18px] leading-[1.65] list-none">
               {summary.highResults.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2.5">
-                  <span className="text-rose font-bold shrink-0 mt-1">•</span>
+                  <span className="text-rose font-bold shrink-0 mt-0.5">•</span>
                   <span>{item.text}</span>
                 </li>
               ))}
@@ -155,13 +159,13 @@ export default function SummaryPage() {
         {/* 3. Low results */}
         {summary.lowResults.length > 0 && (
           <section aria-labelledby="low-heading" className="space-y-3">
-            <h2 id="low-heading" className="font-serif font-bold text-[22px] text-ink">
-              Low results ({summary.lowResults.length})
+            <h2 id="low-heading" className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink leading-tight">
+              Low results (<span className="font-num tabular-nums">{summary.lowResults.length}</span>)
             </h2>
-            <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
+            <ul className="space-y-2 text-ink font-sans text-[18px] leading-[1.65] list-none">
               {summary.lowResults.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2.5">
-                  <span className="text-rose font-bold shrink-0 mt-1">•</span>
+                  <span className="text-rose font-bold shrink-0 mt-0.5">•</span>
                   <span>{item.text}</span>
                 </li>
               ))}
@@ -172,13 +176,13 @@ export default function SummaryPage() {
         {/* 4. Other findings (qualitative) */}
         {summary.otherFindings.length > 0 && (
           <section aria-labelledby="findings-heading" className="space-y-3">
-            <h2 id="findings-heading" className="font-serif font-bold text-[22px] text-ink">
-              Other findings ({summary.otherFindings.length})
+            <h2 id="findings-heading" className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink leading-tight">
+              Other findings (<span className="font-num tabular-nums">{summary.otherFindings.length}</span>)
             </h2>
-            <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
+            <ul className="space-y-2 text-ink font-sans text-[18px] leading-[1.65] list-none">
               {summary.otherFindings.map((item, idx) => (
                 <li key={idx} className="flex items-start gap-2.5">
-                  <span className="text-teal font-bold shrink-0 mt-1">•</span>
+                  <span className="text-teal font-bold shrink-0 mt-0.5">•</span>
                   <span>{item.text}</span>
                 </li>
               ))}
@@ -186,16 +190,16 @@ export default function SummaryPage() {
           </section>
         )}
 
-        {/* 5. Couldn't read */}
+        {/* 5. Not included in this briefing */}
         {summary.couldntRead.length > 0 && (
-          <section aria-labelledby="couldnt-read-summary-heading" className="space-y-3">
-            <h2 id="couldnt-read-summary-heading" className="font-serif font-bold text-[22px] text-ink">
-              Couldn&apos;t read
+          <section aria-labelledby="not-included-summary-heading" className="space-y-3">
+            <h2 id="not-included-summary-heading" className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink leading-tight">
+              Not included in this briefing (<span className="font-num tabular-nums">{summary.couldntRead.length}</span>)
             </h2>
-            <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
+            <ul className="space-y-2 text-ink font-sans text-[18px] leading-[1.65] list-none">
               {summary.couldntRead.map((text, idx) => (
                 <li key={idx} className="flex items-start gap-2.5">
-                  <span className="text-rose font-bold shrink-0 mt-1">•</span>
+                  <span className="text-rose font-bold shrink-0 mt-0.5">•</span>
                   <span>{text}</span>
                 </li>
               ))}
@@ -203,141 +207,144 @@ export default function SummaryPage() {
           </section>
         )}
 
-        {/* 6. All results (collapsed, searchable compact table) */}
-        <section aria-labelledby="all-results-heading" className="space-y-4 pt-4 border-t border-line">
-          <div className="flex items-center justify-between">
+        {/* 6. All results (collapsed, searchable compact table inside bordered disclosure panel) */}
+        <section aria-labelledby="all-results-heading">
+          <div className="bg-paper rounded-panel border border-line overflow-hidden">
             <button
               type="button"
+              id="all-results-heading"
               onClick={() => setShowAllResults(!showAllResults)}
-              className="font-serif font-bold text-[22px] text-ink hover:text-teal flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-teal"
+              className="w-full min-h-[56px] px-6 flex items-center justify-between gap-4 hover:bg-cream/50 transition-all duration-150 cursor-pointer text-left"
               aria-expanded={showAllResults}
             >
+              <div className="flex items-center gap-3">
+                <span className="font-sans text-[16px] font-semibold text-ink">
+                  All results
+                </span>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-control font-num text-[13px] font-semibold bg-cream text-ink-muted border border-line tabular-nums">
+                  {summary.validTests.length}
+                </span>
+              </div>
               {showAllResults ? (
-                <ChevronDown className="w-5 h-5 text-ink-muted" />
+                <ChevronDown className="w-[18px] h-[18px] text-ink-muted shrink-0" strokeWidth={1.5} />
               ) : (
-                <ChevronRight className="w-5 h-5 text-ink-muted" />
+                <ChevronRight className="w-[18px] h-[18px] text-ink-muted shrink-0" strokeWidth={1.5} />
               )}
-              <span>All results ({summary.validTests.length})</span>
             </button>
+
+            {showAllResults && (
+              <div className="p-6 border-t border-line space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 font-sans">
+                    <button
+                      type="button"
+                      onClick={() => setTableTab("ALL")}
+                      className={`h-10 text-[15px] font-semibold px-3.5 rounded-control transition-all duration-150 cursor-pointer ${
+                        tableTab === "ALL"
+                          ? "bg-rose text-cream"
+                          : "text-ink-muted hover:text-rose-ink hover:bg-cream border border-line"
+                      }`}
+                    >
+                      All (<span className="font-num tabular-nums">{summary.validTests.length}</span>)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTableTab("OUTSIDE")}
+                      className={`h-10 text-[15px] font-semibold px-3.5 rounded-control transition-all duration-150 cursor-pointer ${
+                        tableTab === "OUTSIDE"
+                          ? "bg-rose text-cream"
+                          : "text-ink-muted hover:text-rose-ink hover:bg-cream border border-line"
+                      }`}
+                    >
+                      Outside (<span className="font-num tabular-nums">{summary.counts.outside}</span>)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTableTab("WITHIN")}
+                      className={`h-10 text-[15px] font-semibold px-3.5 rounded-control transition-all duration-150 cursor-pointer ${
+                        tableTab === "WITHIN"
+                          ? "bg-teal text-cream"
+                          : "text-ink-muted hover:text-rose-ink hover:bg-cream border border-line"
+                      }`}
+                    >
+                      Within (<span className="font-num tabular-nums">{summary.counts.within}</span>)
+                    </button>
+                  </div>
+
+                  <div className="relative w-full sm:w-60 font-sans">
+                    <Search className="w-[18px] h-[18px] text-ink-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" strokeWidth={1.5} />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search tests..."
+                      className="w-full h-10 pl-9 pr-3 text-[15px] bg-cream border border-line rounded-control text-ink placeholder:text-ink-muted"
+                    />
+                  </div>
+                </div>
+
+                <div className="border border-line rounded-control overflow-x-auto bg-paper font-sans">
+                  <table className="w-full text-left text-[15px]">
+                    <thead className="bg-cream/80 border-b border-line text-ink-muted font-semibold text-[13px]">
+                      <tr>
+                        <th className="py-2.5 px-3">Test</th>
+                        <th className="py-2.5 px-3">Result</th>
+                        <th className="py-2.5 px-3">Range</th>
+                        <th className="py-2.5 px-3">Status</th>
+                        <th className="py-2.5 px-3 text-right">Page</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-line/60">
+                      {tableTests.map((t) => {
+                        const formattedUnit = formatMedicalUnit(t.unit);
+                        const isCritical = t.deviationLevel === "CRITICAL";
+
+                        return (
+                          <tr key={t.name} className="hover:bg-cream/50 transition-colors">
+                            <td className="py-2.5 px-3 font-medium text-[16px] text-ink">
+                              {t.name}
+                            </td>
+                            <td className="py-2.5 px-3 font-num font-semibold tabular-nums text-[16px] text-ink">
+                              {t.value} {formattedUnit}
+                            </td>
+                            <td className="py-2.5 px-3 font-num text-[13px] text-ink-muted tabular-nums">
+                              {t.referenceRangeText || "Not listed"}
+                            </td>
+                            <td className="py-2.5 px-3 text-[13px]">
+                              {isCritical ? (
+                                <span className="inline-flex items-center gap-1 font-semibold text-garnet">
+                                  <span>Critical</span>
+                                </span>
+                              ) : t.status === "HIGH" ? (
+                                <span className="inline-flex items-center gap-1 font-semibold text-rose">
+                                  <span>High ↑</span>
+                                </span>
+                              ) : t.status === "LOW" ? (
+                                <span className="inline-flex items-center gap-1 font-semibold text-rose">
+                                  <span>Low ↓</span>
+                                </span>
+                              ) : (
+                                <span className="text-teal font-medium">In range</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-num text-[13px] text-ink-muted tabular-nums">
+                              {t.pageNumber}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+
+                  {tableTests.length === 0 && (
+                    <p className="py-6 text-center text-[15px] text-ink-muted">
+                      No matching test results found.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
-
-          {showAllResults && (
-            <div className="space-y-4 animate-in fade-in duration-200">
-              {/* Filter tabs and search */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-                <div className="flex items-center gap-2 border-b sm:border-b-0 border-line pb-2 sm:pb-0 font-sans">
-                  <button
-                    type="button"
-                    onClick={() => setTableTab("ALL")}
-                    className={`text-[14px] font-semibold px-3 py-1.5 rounded-control transition-colors cursor-pointer ${
-                      tableTab === "ALL"
-                        ? "bg-teal text-cream"
-                        : "text-ink-muted hover:text-ink hover:bg-paper"
-                    }`}
-                  >
-                    All ({summary.validTests.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTableTab("OUTSIDE")}
-                    className={`text-[14px] font-semibold px-3 py-1.5 rounded-control transition-colors cursor-pointer ${
-                      tableTab === "OUTSIDE"
-                        ? "bg-rose text-cream"
-                        : "text-ink-muted hover:text-ink hover:bg-paper"
-                    }`}
-                  >
-                    Outside ({summary.counts.outside})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTableTab("WITHIN")}
-                    className={`text-[14px] font-semibold px-3 py-1.5 rounded-control transition-colors cursor-pointer ${
-                      tableTab === "WITHIN"
-                        ? "bg-teal text-cream"
-                        : "text-ink-muted hover:text-ink hover:bg-paper"
-                    }`}
-                  >
-                    Within ({summary.counts.within})
-                  </button>
-                </div>
-
-                {/* Search input */}
-                <div className="relative w-full sm:w-60 font-sans">
-                  <Search className="w-4 h-4 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search tests..."
-                    className="w-full py-1.5 pl-8 pr-3 text-[14px] bg-paper border border-line rounded-control text-ink placeholder:text-ink-muted focus:outline-teal"
-                  />
-                </div>
-              </div>
-
-              {/* Compact table */}
-              <div className="border border-line rounded-panel overflow-hidden bg-paper font-sans">
-                <table className="w-full text-left text-[14px]">
-                  <thead className="bg-cream/80 border-b border-line text-ink-muted font-medium">
-                    <tr>
-                      <th className="py-2.5 px-3">Test</th>
-                      <th className="py-2.5 px-3">Result</th>
-                      <th className="py-2.5 px-3">Range</th>
-                      <th className="py-2.5 px-3">Status</th>
-                      <th className="py-2.5 px-3 text-right">Page</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line/60">
-                    {tableTests.map((t) => {
-                      const formattedUnit = formatMedicalUnit(t.unit);
-                      const isCritical = t.deviationLevel === "CRITICAL";
-
-                      return (
-                        <tr key={t.name} className="hover:bg-cream/50 transition-colors">
-                          <td className="py-2.5 px-3 font-semibold text-[16px] text-ink">
-                            {t.name}
-                          </td>
-                          <td className="py-2.5 px-3 font-num font-bold tabular-nums text-[18px] text-ink">
-                            {t.value} {formattedUnit}
-                          </td>
-                          <td className="py-2.5 px-3 font-num text-[14px] text-ink-muted">
-                            {t.referenceRangeText || "Not listed"}
-                          </td>
-                          <td className="py-2.5 px-3 text-[14px]">
-                            {isCritical ? (
-                              <span className="inline-flex items-center gap-1 font-semibold text-garnet">
-                                <span>Critical ⚠</span>
-                              </span>
-                            ) : t.status === "HIGH" ? (
-                              <span className="inline-flex items-center gap-1 font-semibold text-rose">
-                                <span>High ↑</span>
-                              </span>
-                            ) : t.status === "LOW" ? (
-                              <span className="inline-flex items-center gap-1 font-semibold text-rose">
-                                <span>Low ↓</span>
-                              </span>
-                            ) : (
-                              <span className="text-teal font-medium">
-                                In range
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-num text-[14px] text-ink-muted tabular-nums">
-                            {t.pageNumber}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-
-                {tableTests.length === 0 && (
-                  <p className="py-6 text-center text-[14px] text-ink-muted">
-                    No matching test results found.
-                  </p>
-                )}
-              </div>
-            </div>
-          )}
         </section>
       </main>
     </div>

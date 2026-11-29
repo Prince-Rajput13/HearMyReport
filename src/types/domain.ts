@@ -124,6 +124,7 @@ export interface TestResult {
   pageNumber: number;
   ageSensitive: boolean;
   ageStraddleNote?: string;
+  panel?: string;
   bbox?: {
     page: number;
     x: number;
@@ -157,6 +158,36 @@ export interface BriefingSentence {
   clipId?: string;
 }
 
+export type BriefingParagraphKind =
+  | "overview"
+  | "attention"
+  | "above"
+  | "below"
+  | "within"
+  | "no_range"
+  | "not_included"
+  | "closing";
+
+export interface BriefingParagraph {
+  id: string;
+  kind: BriefingParagraphKind;
+  text: string;
+  spokenText: string;
+  testIds?: string[];
+  source: "llm" | "template";
+  verified: boolean;
+  clipId?: string;
+}
+
+export interface AlertNotificationResult {
+  hasAssociate: boolean;
+  optedIn: boolean;
+  associateName?: string;
+  emailSent: boolean;
+  whatsappUrl: string;
+  smsUrl: string;
+}
+
 export interface ActiveSession {
   sessionId: string;
   userId: string;
@@ -167,6 +198,7 @@ export interface ActiveSession {
   unparsedRows: UnparsedRow[];
   scannedPages: number[];
   briefingSentences: BriefingSentence[];
+  briefingParagraphs?: BriefingParagraph[];
   createdAt: number;
   expiresAt: number;
 }

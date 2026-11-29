@@ -110,13 +110,13 @@ export default function OnboardingPage() {
       <main className="flex-1 max-w-xl mx-auto w-full px-4 sm:px-6 py-12 flex flex-col justify-center">
         {step === 1 ? (
           /* Step 1: Which age group are you in? */
-          <div className="bg-paper rounded-panel border border-line p-7 sm:p-9 space-y-6">
+          <div className="bg-paper rounded-panel border border-line p-6 space-y-6">
             <div className="space-y-1.5">
-              <span className="text-xs font-semibold text-ink-muted">Step 1 of 2</span>
-              <h1 className="font-serif font-bold text-2xl sm:text-3xl text-ink">
+              <span className="text-[13px] font-medium text-ink-muted">Step 1 of 2</span>
+              <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
                 Which age group are you in?
               </h1>
-              <p className="text-sm text-ink-muted leading-relaxed pt-1">
+              <p className="text-[16px] text-ink-muted leading-relaxed pt-1">
                 Some reports list different ranges for different ages. This helps me pick the right one. I never store your exact age.
               </p>
             </div>
@@ -130,10 +130,10 @@ export default function OnboardingPage() {
                     key={opt.value}
                     type="button"
                     onClick={() => setSelectedAge(opt.value)}
-                    className={`py-3.5 px-2 rounded-control text-center font-bold text-base transition-colors border cursor-pointer focus-visible:outline-teal ${
+                    className={`h-10 px-2 rounded-control text-center font-semibold text-[15px] font-num tabular-nums transition-all duration-150 border cursor-pointer ${
                       isSelected
-                        ? "bg-teal-tint text-teal border-teal font-extrabold"
-                        : "bg-cream text-ink border-line hover:border-line/80"
+                        ? "bg-rose-tint text-rose-ink border-rose"
+                        : "bg-cream text-ink border-line hover:brightness-92"
                     }`}
                   >
                     {opt.label}
@@ -146,10 +146,10 @@ export default function OnboardingPage() {
               <button
                 type="button"
                 onClick={handleStep1Continue}
-                className="py-3 px-6 rounded-control bg-teal hover:opacity-90 text-cream font-semibold text-base transition-opacity flex items-center gap-2 cursor-pointer focus-visible:outline-teal"
+                className="h-10 px-6 rounded-control bg-rose hover:brightness-92 text-cream font-semibold text-[15px] transition-all duration-150 flex items-center gap-2 cursor-pointer"
               >
                 <span>Continue</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-[18px] h-[18px]" strokeWidth={1.5} />
               </button>
             </div>
           </div>
@@ -157,17 +157,17 @@ export default function OnboardingPage() {
           /* Step 2: Add someone to notify (optional) */
           <div className="space-y-6">
             <div className="space-y-1">
-              <span className="text-xs font-semibold text-ink-muted">Step 2 of 2</span>
-              <h1 className="font-serif font-bold text-2xl sm:text-3xl text-ink">
+              <span className="text-[13px] font-medium text-ink-muted">Step 2 of 2</span>
+              <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
                 Add someone to notify
               </h1>
-              <p className="text-sm text-ink-muted">
+              <p className="text-[16px] text-ink-muted">
                 If a lab test is marked critical, we can notify a caregiver or family member.
               </p>
             </div>
 
             {errorMsg && (
-              <div className="p-3.5 rounded-control bg-rose-tint border border-rose text-rose text-xs font-semibold">
+              <div className="p-4 rounded-control bg-rose-tint border border-rose-line text-rose text-[15px] font-semibold">
                 {errorMsg}
               </div>
             )}
@@ -193,7 +193,7 @@ export default function OnboardingPage() {
                 type="button"
                 onClick={() => handleFinalSubmit(true)}
                 disabled={loading}
-                className="text-sm font-semibold text-ink-muted hover:text-ink underline cursor-pointer"
+                className="h-10 px-3 text-[15px] font-semibold text-ink-muted hover:text-rose underline cursor-pointer"
               >
                 Skip for now
               </button>
@@ -202,10 +202,10 @@ export default function OnboardingPage() {
                 type="button"
                 onClick={() => handleFinalSubmit(false)}
                 disabled={loading}
-                className="py-3 px-6 rounded-control bg-teal hover:opacity-90 disabled:opacity-50 text-cream font-semibold text-base transition-opacity flex items-center gap-2 cursor-pointer focus-visible:outline-teal"
+                className="h-10 px-6 rounded-control bg-rose hover:brightness-92 disabled:opacity-50 text-cream font-semibold text-[15px] transition-all duration-150 flex items-center gap-2 cursor-pointer"
               >
                 <span>{loading ? "Saving..." : "Save and view my report"}</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-[18px] h-[18px]" strokeWidth={1.5} />
               </button>
             </div>
           </div>

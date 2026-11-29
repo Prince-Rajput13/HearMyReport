@@ -55,7 +55,7 @@ export function AlertSheet({
               <AlertCircle className="w-5 h-5" />
             </div>
             <div>
-              <h2 id="alert-sheet-title" className="font-serif font-bold text-xl text-ink">
+              <h2 id="alert-sheet-title" className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink">
                 Alert {associateName}
               </h2>
               <p className="text-xs text-ink-muted">Preview and send urgent notification</p>
@@ -76,7 +76,7 @@ export function AlertSheet({
           <span className="text-xs font-semibold text-ink-muted block">
             Exact message being shared
           </span>
-          <div className="p-4 rounded-control bg-cream border border-line font-serif text-sm text-ink leading-relaxed">
+          <div className="p-4 rounded-control bg-cream border border-line font-sans text-[15px] text-ink leading-relaxed">
             &ldquo;{exactMessage}&rdquo;
           </div>
           <p className="text-xs text-ink-muted">

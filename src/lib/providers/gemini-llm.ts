@@ -1,3 +1,4 @@
+// server-only: uses GEMINI_API_KEY; never import from client components.
 import { GoogleGenAI } from "@google/genai";
 import { GEMINI_LLM_MODEL } from "../../config/models";
 import { ExplainOutput, ExplainPromptInput, LLMProvider, ProviderResult } from "./types";

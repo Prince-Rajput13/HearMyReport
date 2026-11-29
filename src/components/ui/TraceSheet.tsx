@@ -46,7 +46,7 @@ export function TraceSheet({ isOpen, onClose, data }: TraceSheetProps) {
             ) : (
               <ShieldCheck className="w-5 h-5 text-teal" />
             )}
-            <h2 className="font-serif font-bold text-xl text-ink">
+            <h2 className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink">
               {isExplain ? `What is ${test?.name || "this test"}?` : "How this was checked"}
             </h2>
           </div>
@@ -68,7 +68,7 @@ export function TraceSheet({ isOpen, onClose, data }: TraceSheetProps) {
               <span className="text-xs font-semibold text-ink-muted block">
                 Exact spoken text
               </span>
-              <p className="font-serif text-base text-ink italic leading-relaxed">
+              <p className="font-sans text-[16px] text-ink leading-relaxed">
                 &ldquo;{data.spokenSentence}&rdquo;
               </p>
             </div>
@@ -101,13 +101,13 @@ export function TraceSheet({ isOpen, onClose, data }: TraceSheetProps) {
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div className="p-3 rounded-control bg-cream border border-line">
                   <span className="text-ink-muted block text-[11px]">Observed result</span>
-                  <span className="font-bold text-sm text-ink font-serif tabular-nums">
+                  <span className="font-bold text-sm text-ink font-num tabular-nums">
                     {test.value} {test.unit}
                   </span>
                 </div>
                 <div className="p-3 rounded-control bg-cream border border-line">
                   <span className="text-ink-muted block text-[11px]">Report range</span>
-                  <span className="font-semibold text-xs text-ink font-serif">
+                  <span className="font-semibold text-xs text-ink font-num tabular-nums">
                     {test.referenceRangeText || "Not specified"}
                   </span>
                 </div>

@@ -12,7 +12,7 @@ export function NavBar() {
   const pathname = usePathname();
   const router = useRouter();
   const { data: session } = useSession();
-  const { demoMode, setDemoMode, resetAll } = useReportStore();
+  const { demoMode, resetAll } = useReportStore();
   const [healthStatus, setHealthStatus] = useState<{
     geminiConfigured: boolean;
     demoModeReady: boolean;
@@ -37,7 +37,6 @@ export function NavBar() {
     try {
       await signOut();
     } catch {}
-    setDemoMode(false);
     resetAll();
     if (typeof window !== "undefined") {
       try {
@@ -53,11 +52,11 @@ export function NavBar() {
 
   return (
     <header className="w-full bg-cream border-b border-line sticky top-0 z-40">
-      <div className="max-w-[1120px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
-        {/* Brand: wordmark "HearMyReport" with a small SVG waveform glyph */}
-        <Link href="/report" className="flex items-center gap-2 group focus-visible:outline-teal">
+      <div className="max-w-[1120px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        {/* Brand: wordmark "HearMyReport" (24px Instrument Serif 400 in rose-ink) with waveform glyph in rose */}
+        <Link href="/report" className="flex items-center gap-2 group shrink-0">
           <svg
-            className="w-5 h-5 text-rose shrink-0"
+            className="w-[18px] h-[18px] text-rose shrink-0"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -74,13 +73,13 @@ export function NavBar() {
             <path d="M22 12h-2" />
           </svg>
           <div className="flex items-center gap-2">
-            <span className="font-serif font-bold text-xl text-ink">
+            <span className="font-serif font-normal text-[24px] leading-none text-rose-ink">
               HearMyReport
             </span>
             {isDemoActive && (
               <span
-                title="Speech uses browser synthesized voice."
-                className="text-xs font-medium px-2 py-0.5 rounded-control bg-paper text-ink-muted border border-line"
+                title="Speech uses browser synthesized voice when no speech key is connected."
+                className="text-[13px] font-medium px-2 py-0.5 rounded-control bg-paper text-ink-muted border border-line"
               >
                 Demo mode
               </span>
@@ -90,7 +89,7 @@ export function NavBar() {
 
         {/* Navigation items */}
         <div className="flex items-center gap-6 sm:gap-8">
-          <nav aria-label="Main Navigation" className="flex items-center gap-1 sm:gap-6">
+          <nav aria-label="Main Navigation" className="flex items-center gap-4 sm:gap-6">
             {navLinks.map((link) => {
               const isActive =
                 pathname === link.href ||
@@ -99,10 +98,10 @@ export function NavBar() {
                 <Link
                   key={link.href}
                   href={link.href}
-                  className={`py-2 text-base font-medium transition-colors focus-visible:outline-teal ${
+                  className={`py-2 text-[15px] transition-colors duration-150 ${
                     isActive
-                      ? "text-ink border-b-2 border-rose font-semibold"
-                      : "text-ink-muted hover:text-ink"
+                      ? "text-rose-ink border-b-2 border-rose font-semibold"
+                      : "text-ink-muted hover:text-rose-ink font-medium"
                   }`}
                 >
                   {link.label}
@@ -115,9 +114,9 @@ export function NavBar() {
             <button
               type="button"
               onClick={handleSignOut}
-              className="text-sm font-medium text-ink-muted hover:text-ink flex items-center gap-1.5 py-1.5 px-3 rounded-control border border-line bg-paper hover:bg-cream transition-colors focus-visible:outline-teal cursor-pointer"
+              className="h-10 px-3 text-[15px] font-semibold text-rose hover:bg-rose-tint flex items-center gap-1.5 rounded-control border border-rose-line bg-paper transition-all duration-150 cursor-pointer"
             >
-              <LogOut className="w-3.5 h-3.5" />
+              <LogOut className="w-[18px] h-[18px]" strokeWidth={1.5} />
               <span className="hidden sm:inline">Sign out</span>
             </button>
           )}

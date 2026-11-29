@@ -1,21 +1,65 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Mic, MicOff, Send, ShieldCheck, Volume2 } from "lucide-react";
 import { useReportStore } from "@/store/useReportStore";
 import { formatMedicalUnit } from "../ui/ResultCard";
 import { askQuestionApi, playAnswerAudio } from "@/lib/voice/qa-client";
 import { parseAnswerList } from "@/lib/engine/sanitizer";
 import { sharedAudioController } from "@/lib/voice/audio-controller";
+import type { TestResult } from "@/types/domain";
 
-const SUGGESTED_CHIPS = [
+const DEFAULT_FALLBACK_CHIPS = [
   "How is my blood sugar?",
   "Check my kidney function",
   "Are my electrolytes normal?",
-  "What is my potassium level?",
   "What is my thyroid status?",
-  "How is my cholesterol looking?",
 ];
+
+function buildReportChips(tests: TestResult[]): string[] {
+  if (!tests || tests.length === 0) {
+    return DEFAULT_FALLBACK_CHIPS;
+  }
+
+  const severityRank: Record<string, number> = {
+    CRITICAL: 4,
+    MARKED: 3,
+    MODERATE: 2,
+    MILD: 1,
+    NONE: 0,
+  };
+
+  const outsideFirst = [...tests]
+    .filter((t) => t.name && t.value !== undefined)
+    .sort((a, b) => {
+      const aOut = a.status === "HIGH" || a.status === "LOW" || a.deviationLevel === "CRITICAL" ? 1 : 0;
+      const bOut = b.status === "HIGH" || b.status === "LOW" || b.deviationLevel === "CRITICAL" ? 1 : 0;
+      if (bOut !== aOut) return bOut - aOut;
+      const rA = a.deviationLevel ? severityRank[a.deviationLevel] || 0 : 0;
+      const rB = b.deviationLevel ? severityRank[b.deviationLevel] || 0 : 0;
+      return rB - rA;
+    });
+
+  const seen = new Set<string>();
+  const chips: string[] = [];
+
+  for (const t of outsideFirst) {
+    const clean = (t.canonicalName || t.name).replace(/\s*\([^)]*\)/g, "").trim();
+    const key = clean.toLowerCase();
+    if (!clean || seen.has(key)) continue;
+    seen.add(key);
+
+    // Sentence case prompt grounded in report test name
+    const chip =
+      t.status === "HIGH" || t.status === "LOW" || t.deviationLevel === "CRITICAL"
+        ? `What does my ${clean} result mean?`
+        : `How is my ${clean}?`;
+    chips.push(chip);
+    if (chips.length >= 4) break;
+  }
+
+  return chips.length > 0 ? chips : DEFAULT_FALLBACK_CHIPS;
+}
 
 export function InlineQAChat() {
   const {
@@ -43,6 +87,8 @@ export function InlineQAChat() {
   const pressStartTimeRef = useRef<number>(0);
   const customInputRef = useRef<string>(customInput);
   const liveTranscriptRef = useRef<string>("");
+
+  const suggestedChips = useMemo(() => buildReportChips(tests), [tests]);
 
   useEffect(() => {
     customInputRef.current = customInput;
@@ -126,7 +172,6 @@ export function InlineQAChat() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioChunksRef.current = [];
 
-      // Start live real-time speech recognition for continuous captioning
       if (typeof window !== "undefined") {
         const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
         if (SpeechRec) {
@@ -146,7 +191,6 @@ export function InlineQAChat() {
                 liveTranscriptRef.current = clean;
                 setCustomInput(clean);
                 customInputRef.current = clean;
-                // Auto-send when user pauses speaking for 1.8 seconds
                 scheduleAutoSend(clean);
               }
             };
@@ -183,9 +227,8 @@ export function InlineQAChat() {
         const capturedText = customInputRef.current || liveTranscriptRef.current || "";
         const duration = Date.now() - pressStartTimeRef.current;
 
-        // Prevent accidental micro-clicks (< 300ms) with no speech from erroring
         if (duration < 300 && !capturedText.trim()) {
-          setErrorMessage("Recording cancelled. Tap the mic to speak your question.");
+          setErrorMessage("Recording cancelled. Tap Voice to speak your question.");
           return;
         }
 
@@ -232,6 +275,8 @@ export function InlineQAChat() {
     }
   };
 
+  const hasText = customInput.trim().length > 0;
+
   return (
     <section
       id="qa-chat"
@@ -239,75 +284,79 @@ export function InlineQAChat() {
       className="pt-8 border-t border-line space-y-6 scroll-mt-24"
     >
       <div>
-        <h2 id="qa-heading" className="font-serif font-bold text-xl text-ink">
+        <h2
+          id="qa-heading"
+          className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink"
+        >
           Ask about your report
         </h2>
       </div>
 
-      {/* Suggested question chips: sentence case, no caps label */}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs text-ink-muted">Suggested:</span>
-        {SUGGESTED_CHIPS.map((chip) => (
-          <button
-            key={chip}
-            type="button"
-            disabled={loading || recording}
-            onClick={() => handleAsk(chip)}
-            className="text-xs font-normal py-1 px-3 rounded-control border border-line bg-cream hover:bg-paper text-ink transition-colors cursor-pointer disabled:opacity-50 focus-visible:outline-teal"
-          >
-            {chip}
-          </button>
-        ))}
+      {/* Try asking chips: max 4 chips in sentence case, outside-range tests first */}
+      <div className="space-y-2">
+        <p className="text-[15px] font-medium text-ink-muted">Try asking</p>
+        <div className="flex flex-wrap items-center gap-2">
+          {suggestedChips.slice(0, 4).map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              disabled={loading || recording}
+              onClick={() => handleAsk(chip)}
+              className="min-h-[40px] text-[15px] font-medium py-2 px-3.5 rounded-control border border-line bg-paper hover:brightness-92 text-ink transition-all duration-150 cursor-pointer disabled:opacity-50"
+            >
+              {chip}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Prominent Live Voice Streaming Card with Waveform & Auto-Send Status */}
+      {/* Live Voice Streaming Card */}
       {recording && (
-        <div className="w-full max-w-2xl rounded-control bg-paper border-2 border-rose shadow-md p-4 space-y-3 animate-in fade-in duration-200">
+        <div className="w-full rounded-panel bg-paper border border-teal p-6 space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-rose animate-ping" />
-              <span className="font-bold text-xs uppercase tracking-wider text-rose">
-                {autoSendCountdown !== null ? "Pause detected • Auto-sending..." : "Listening to you speak..."}
+              <span className="w-2.5 h-2.5 rounded-full bg-teal animate-ping" />
+              <span className="font-semibold text-[13px] text-teal">
+                {autoSendCountdown !== null
+                  ? "Pause detected · Auto-sending..."
+                  : "Listening to you speak..."}
               </span>
             </div>
 
-            {/* Animated Audio Waveform Bars */}
             <div className="flex items-center gap-1 h-4">
-              <span className="w-1 bg-rose rounded-full animate-bounce h-3" />
-              <span className="w-1 bg-rose rounded-full animate-bounce [animation-delay:0.15s] h-5" />
-              <span className="w-1 bg-rose rounded-full animate-bounce [animation-delay:0.3s] h-4" />
-              <span className="w-1 bg-rose rounded-full animate-bounce [animation-delay:0.45s] h-6" />
-              <span className="w-1 bg-rose rounded-full animate-bounce [animation-delay:0.2s] h-3" />
+              <span className="w-1 bg-teal rounded-full animate-bounce h-3" />
+              <span className="w-1 bg-teal rounded-full animate-bounce [animation-delay:0.15s] h-5" />
+              <span className="w-1 bg-teal rounded-full animate-bounce [animation-delay:0.3s] h-4" />
+              <span className="w-1 bg-teal rounded-full animate-bounce [animation-delay:0.45s] h-6" />
+              <span className="w-1 bg-teal rounded-full animate-bounce [animation-delay:0.2s] h-3" />
             </div>
           </div>
 
-          {/* Streaming Live Caption Display */}
-          <div className="p-3 bg-cream/70 rounded-control border border-line min-h-[52px] flex items-center">
+          <div className="p-3 bg-cream rounded-control border border-line min-h-[52px] flex items-center">
             {liveTranscript ? (
-              <p className="font-serif text-[17px] text-ink italic leading-relaxed">
+              <p className="font-sans text-[16px] text-ink leading-relaxed">
                 &ldquo;{liveTranscript}&rdquo;
               </p>
             ) : (
-              <p className="text-xs text-ink-muted italic">
-                Speak now... your exact words will stream here in real time.
+              <p className="text-[15px] text-ink-muted">
+                Speak now... your words will appear here in real time.
               </p>
             )}
           </div>
 
-          {/* Auto-send action status */}
-          <div className="flex items-center justify-between text-xs pt-1">
+          <div className="flex items-center justify-between text-[13px] pt-1">
             <span className="text-ink-muted font-medium">
               {autoSendCountdown !== null
-                ? "⚡ Auto-sending your question..."
-                : `Listening (${recordingTime}s) • Will auto-send when you pause`}
+                ? "Auto-sending your question..."
+                : `Listening (${recordingTime}s) · Will auto-send when you pause`}
             </span>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={stopVoiceRecording}
-                className="font-bold text-teal hover:underline cursor-pointer"
+                className="font-semibold text-teal hover:underline cursor-pointer"
               >
-                Send Now
+                Send now
               </button>
               <span className="text-line">|</span>
               <button
@@ -315,10 +364,14 @@ export function InlineQAChat() {
                 onClick={() => {
                   clearAutoSendTimers();
                   if (recognitionRef.current) {
-                    try { recognitionRef.current.stop(); } catch {}
+                    try {
+                      recognitionRef.current.stop();
+                    } catch {}
                   }
                   if (mediaRecorderRef.current) {
-                    try { mediaRecorderRef.current.stop(); } catch {}
+                    try {
+                      mediaRecorderRef.current.stop();
+                    } catch {}
                   }
                   setRecording(false);
                   setLiveTranscript("");
@@ -332,14 +385,14 @@ export function InlineQAChat() {
         </div>
       )}
 
-      {/* Interactive Voice & Text Question Form */}
+      {/* Ask composer: teal-outline Voice button, rose-filled Ask button when text present / grey when empty */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
           handleAsk(customInput);
         }}
-        className={`relative flex items-center gap-2 w-full max-w-2xl bg-paper border rounded-control p-1.5 shadow-xs transition-all ${
-          recording ? "border-rose ring-2 ring-rose/30" : "border-line focus-within:border-teal"
+        className={`relative flex items-center gap-2 w-full bg-paper border rounded-control p-2 transition-all duration-150 ${
+          recording ? "border-teal" : "border-line focus-within:border-rose-ink"
         }`}
       >
         <input
@@ -349,50 +402,54 @@ export function InlineQAChat() {
           disabled={loading}
           placeholder={
             recording
-              ? "Words appearing live as you speak... (or type here)"
+              ? "Words appearing live as you speak..."
               : "Ask anything about your tests or tap Voice to speak..."
           }
-          className="flex-1 py-2 px-3 text-sm text-ink placeholder:text-ink-muted bg-transparent focus:outline-none"
+          className="flex-1 h-10 px-3 text-[16px] text-ink placeholder:text-ink-muted bg-transparent focus:outline-none"
         />
 
-        {/* Mic Button: clean 1-tap click-to-toggle */}
+        {/* Voice Button: teal outline (teal means sound) */}
         <button
           type="button"
           onClick={toggleVoiceRecording}
-          title={recording ? "Click to stop and send" : "Click to speak with voice"}
-          className={`flex items-center gap-1.5 py-2 px-3.5 rounded-control font-medium text-xs transition-all cursor-pointer ${
+          title={recording ? "Stop and send" : "Speak with voice"}
+          className={`h-10 px-4 rounded-control font-semibold text-[15px] flex items-center gap-1.5 transition-all duration-150 cursor-pointer shrink-0 ${
             recording
-              ? "bg-rose text-cream animate-pulse shadow-md ring-2 ring-rose/50"
-              : "bg-teal/10 hover:bg-teal/20 text-teal"
+              ? "bg-teal text-cream animate-pulse"
+              : "border border-teal text-teal bg-paper hover:bg-teal-tint"
           }`}
         >
           {recording ? (
             <>
-              <MicOff className="w-4 h-4 text-cream" />
-              <span>Stop &amp; Send</span>
+              <MicOff className="w-[18px] h-[18px]" strokeWidth={1.5} />
+              <span>Stop</span>
             </>
           ) : (
             <>
-              <Mic className="w-4 h-4 text-teal" />
+              <Mic className="w-[18px] h-[18px] text-teal" strokeWidth={1.5} />
               <span>Voice</span>
             </>
           )}
         </button>
 
-        {/* Send Button */}
+        {/* Ask Button: rose-filled when there is text, grey when empty */}
         <button
           type="submit"
-          disabled={loading || recording || !customInput.trim()}
-          className="py-2 px-3.5 rounded-control bg-teal text-cream text-xs font-medium hover:opacity-90 disabled:opacity-30 transition-opacity cursor-pointer flex items-center gap-1"
+          disabled={loading || recording || !hasText}
+          className={`h-10 px-4 rounded-control font-semibold text-[15px] flex items-center gap-1.5 transition-all duration-150 shrink-0 ${
+            hasText && !loading && !recording
+              ? "bg-rose text-cream hover:brightness-92 cursor-pointer"
+              : "bg-grey/60 text-ink-muted cursor-not-allowed"
+          }`}
         >
-          <Send className="w-3.5 h-3.5" />
+          <Send className="w-[18px] h-[18px]" strokeWidth={1.5} />
           <span>Ask</span>
         </button>
       </form>
 
       {/* Error alert */}
       {errorMessage && (
-        <div className="p-3 rounded-control bg-rose-tint border border-rose text-rose text-xs font-semibold">
+        <div className="p-4 rounded-control bg-rose-tint border border-rose-line text-rose text-[15px] font-semibold">
           {errorMessage}
         </div>
       )}
@@ -410,21 +467,20 @@ export function InlineQAChat() {
 
             return (
               <div key={item.id} className="space-y-3">
-                {/* User question bubble: right-aligned light rose-tint bubble */}
                 <div className="flex justify-end">
-                  <div className="bg-rose-tint text-ink rounded-control px-4 py-2.5 max-w-md text-sm font-medium">
+                  <div className="bg-rose-tint text-ink rounded-control px-4 py-2.5 max-w-md text-[15px] font-medium">
                     {item.question}
                   </div>
                 </div>
 
-                {/* Assistant answer: Literata 18/1.65, max width 640px */}
+                {/* Assistant answer: reading text 18/1.65 in Instrument Sans */}
                 <div className="space-y-2.5 max-w-[640px]">
                   {parseAnswerList(item.answer).length > 1 ? (
-                    <ul className="space-y-2 list-none pl-5">
+                    <ul className="space-y-2 list-none pl-4">
                       {parseAnswerList(item.answer).map((line, liIdx) => (
                         <li
                           key={liIdx}
-                          className="font-serif text-[18px] text-ink leading-[1.65] flex items-start gap-2"
+                          className="font-sans text-[18px] text-ink leading-[1.65] flex items-start gap-2.5"
                         >
                           <span className="text-teal font-bold shrink-0 mt-0.5">•</span>
                           <span>{line}</span>
@@ -432,28 +488,35 @@ export function InlineQAChat() {
                       ))}
                     </ul>
                   ) : (
-                    <p className="font-serif text-[18px] text-ink leading-[1.65]">
+                    <p className="font-sans text-[18px] text-ink leading-[1.65]">
                       {item.answer}
                     </p>
                   )}
 
-                  {/* Clean evidence citations: one muted line per cited test + bands disclosure */}
                   {item.citations && item.citations.length > 0 && (
-                    <div className="space-y-1.5 pt-1 font-sans text-[14px] text-ink-muted">
+                    <div className="space-y-1.5 pt-1 font-sans text-[15px] text-ink-muted">
                       {item.citations.map((c, i) => {
-                        const hasMultipleBands = c.range && (c.range.includes(";") || c.range.includes("Optimal:") || c.range.includes("Deficiency:") || c.range.includes("Normal:"));
+                        const hasMultipleBands =
+                          c.range &&
+                          (c.range.includes(";") ||
+                            c.range.includes("Optimal:") ||
+                            c.range.includes("Deficiency:") ||
+                            c.range.includes("Normal:"));
                         return (
                           <div key={i} className="space-y-1">
                             <p className="text-ink-muted">
-                              Source: <strong className="font-bold text-ink">{c.testName}</strong>{" "}
-                              <span className="font-num font-bold text-ink tabular-nums">{c.value} {formatMedicalUnit(c.unit)}</span>, page {c.page}
+                              Source: <strong className="font-semibold text-ink">{c.testName}</strong>{" "}
+                              <span className="font-num font-semibold text-ink tabular-nums">
+                                {c.value} {formatMedicalUnit(c.unit)}
+                              </span>
+                              , page {c.page}
                             </p>
                             {hasMultipleBands && (
                               <details className="text-[13px] text-ink-muted group cursor-pointer">
-                                <summary className="text-teal hover:underline font-medium select-none focus-visible:outline-teal">
+                                <summary className="text-rose hover:underline font-medium select-none">
                                   Show the report&apos;s bands
                                 </summary>
-                                <div className="mt-1 p-2.5 rounded-control bg-cream border border-line space-y-1">
+                                <div className="mt-1 p-3 rounded-control bg-cream border border-line space-y-1">
                                   {c.range.split(/[;\n\r]+/).map((b, bi) => (
                                     <div key={bi} className="font-num tabular-nums text-ink-muted">
                                       {b.trim()}
@@ -468,25 +531,24 @@ export function InlineQAChat() {
                     </div>
                   )}
 
-                  {/* One muted row: Audio checked, Hear again */}
-                  <div className="flex items-center gap-4 font-sans text-[14px] text-ink-muted pt-1">
+                  <div className="flex items-center gap-4 font-sans text-[13px] text-ink-muted pt-1">
                     {item.verified && (
-                      <span className="inline-flex items-center gap-1 text-teal font-medium text-[13px]">
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>Audio checked ✓</span>
+                      <span className="inline-flex items-center gap-1 text-teal font-medium">
+                        <ShieldCheck className="w-[18px] h-[18px]" strokeWidth={1.5} />
+                        <span>Audio checked</span>
                       </span>
                     )}
 
                     <button
                       type="button"
                       onClick={() => playAnswerAudio(item.answer, item.clipId)}
-                      className="inline-flex items-center gap-1 text-ink-muted hover:text-teal font-medium cursor-pointer focus-visible:outline-teal"
+                      className="inline-flex items-center gap-1.5 text-teal hover:underline font-medium cursor-pointer"
                     >
-                      <Volume2 className="w-3.5 h-3.5" />
+                      <Volume2 className="w-[18px] h-[18px]" strokeWidth={1.5} />
                       <span>Hear again</span>
                     </button>
 
-                    {timeLabel && <span className="text-[13px] text-ink-muted ml-auto">{timeLabel}</span>}
+                    {timeLabel && <span className="ml-auto font-num tabular-nums">{timeLabel}</span>}
                   </div>
                 </div>
               </div>
@@ -496,9 +558,10 @@ export function InlineQAChat() {
       )}
 
       {loading && (
-        <p className="font-serif text-sm italic text-ink-muted">
-          Checking your report...
-        </p>
+        <div className="space-y-2 py-2" aria-label="Checking your report" role="status">
+          <div className="h-4 w-3/4 bg-line/60 rounded-control animate-pulse" />
+          <div className="h-4 w-1/2 bg-line/60 rounded-control animate-pulse" />
+        </div>
       )}
     </section>
   );

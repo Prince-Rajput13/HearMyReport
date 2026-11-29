@@ -1,3 +1,4 @@
+// server-only: uses RESEND_API_KEY; never import from client components.
 import { Resend } from "resend";
 import { EmailAlertInput, EmailProvider, ProviderResult } from "./types";
 

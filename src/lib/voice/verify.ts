@@ -1,5 +1,6 @@
+// server-only: manages server audio cache, TTS/STT round-trip verification; never import from client components.
 import * as crypto from "crypto";
-import { TestResult } from "../../types/domain";
+import { BriefingParagraph, TestResult } from "../../types/domain";
 import { sttProvider, ttsProvider } from "../providers";
 import { applyLexiconRespellings, recordWinningRespelling } from "./lexicon";
 import { normalizeForSpeech } from "./normalizer";
@@ -119,8 +120,8 @@ export function setCachedClip(clipId: string, buffer: Buffer, text?: string, ses
   totalGlobalBytes += size;
 }
 
-export function computeClipId(text: string): string {
-  const normalized = normalizeForSpeech(text);
+export function computeClipId(spokenText: string): string {
+  const normalized = normalizeForSpeech(spokenText);
   return crypto.createHash("sha256").update(normalized).digest("hex");
 }
 
@@ -446,6 +447,235 @@ export async function verifyBatchSentences<
   }
 
   const workers = Array.from({ length: Math.min(concurrency, items.length) }, () => worker());
+  await Promise.all(workers);
+
+  return results;
+}
+
+/**
+ * Paragraph-level STT round-trip verification with digit comparison & polarity guard.
+ */
+export function verifyParagraphTranscriptMatch(
+  rawTranscript: string,
+  paragraph: BriefingParagraph,
+  tests: TestResult[] = []
+): TranscriptVerificationResult {
+  const normTranscript = normalizeSpokenNumbers(rawTranscript.toLowerCase());
+  const normOriginal = normalizeSpokenNumbers((paragraph.spokenText || paragraph.text).toLowerCase());
+
+  // 0. Ensure TTS style prompt words were not leaked aloud
+  if (/\bdirector'?s?\s+notes\b|\bspeak like a caring nurse\b/i.test(rawTranscript)) {
+    return {
+      passed: false,
+      reason: "Style prompt text leaked into synthesized audio",
+    };
+  }
+
+  // 1. Digit comparison across all numbers in the paragraph
+  const originalNumbers = normOriginal.match(/\b\d+(?:\.\d+)?\b/g) || [];
+  for (const num of originalNumbers) {
+    const numRegex = new RegExp(`\\b${escapeRegExp(num)}\\b`);
+    if (!numRegex.test(normTranscript)) {
+      return {
+        passed: false,
+        reason: `Digit mismatch in paragraph (${paragraph.kind}): expected "${num}" in transcript`,
+        isNumericMismatch: true,
+      };
+    }
+  }
+
+  // 2. Polarity guard per paragraph kind
+  if (paragraph.kind === "above") {
+    if (/\blow\b|\blower\b|\bbelow\b|\breduced\b|\bdecreased?\b/i.test(normTranscript)) {
+      return {
+        passed: false,
+        reason: "Polarity inversion: found 'low/below' in audio for above-range paragraph",
+      };
+    }
+  } else if (paragraph.kind === "below") {
+    if (/\bhigh\b|\bhigher\b|\babove\b|\belevated\b|\bincreased?\b/i.test(normTranscript)) {
+      return {
+        passed: false,
+        reason: "Polarity inversion: found 'high/above' in audio for below-range paragraph",
+      };
+    }
+  }
+
+  // 3. Check all referenced test values appear verbatim
+  for (const t of tests) {
+    const expectedValStr = String(t.value);
+    const valRegex = new RegExp(`\\b${escapeRegExp(expectedValStr)}\\b`);
+    if (!valRegex.test(normTranscript)) {
+      return {
+        passed: false,
+        reason: `Test value mismatch in paragraph: expected "${expectedValStr}" for ${t.name}`,
+        isNumericMismatch: true,
+      };
+    }
+  }
+
+  return { passed: true };
+}
+
+/**
+ * Verifies a single narrated paragraph end-to-end:
+ * 1. Computes clipId from hash of spokenText (units & symbols expanded).
+ * 2. Synthesizes + STT checks with digit comparison.
+ * 3. On failure, regenerates once with spelled-out units/decimals (and plainTextOnly if needed).
+ * 4. If it still fails, falls back to the deterministic template paragraph version.
+ */
+export async function verifyParagraphAudioRoundTrip(
+  paragraph: BriefingParagraph,
+  deterministicParagraph?: BriefingParagraph,
+  tests: TestResult[] = [],
+  sessionId?: string
+): Promise<BriefingParagraph> {
+  const spokenText = paragraph.spokenText || normalizeForSpeech(paragraph.text);
+  const clipId = computeClipId(spokenText);
+
+  const cached = getCachedClip(clipId);
+  if (cached) {
+    return {
+      ...paragraph,
+      spokenText,
+      clipId,
+      verified: true,
+    };
+  }
+
+  if (!process.env.GEMINI_API_KEY || process.env.GEMINI_API_KEY.trim().length === 0) {
+    return {
+      ...paragraph,
+      spokenText,
+      clipId: undefined,
+      verified: true,
+    };
+  }
+
+  const hints = tests.map((t) => t.name).slice(0, 30);
+
+  // Attempt 1: Synthesize spokenText
+  const synth1 = await ttsProvider.synthesize(spokenText);
+  if (synth1.ok && synth1.data) {
+    const stt1 = await sttProvider.transcribe(synth1.data.audioBuffer, "audio/wav", hints, true);
+    if (stt1.ok && stt1.data) {
+      const check1 = verifyParagraphTranscriptMatch(stt1.data.transcript, { ...paragraph, spokenText }, tests);
+      if (check1.passed) {
+        setCachedClip(clipId, synth1.data.audioBuffer, spokenText, sessionId);
+        return {
+          ...paragraph,
+          spokenText,
+          clipId,
+          verified: true,
+        };
+      }
+    }
+  }
+
+  // Attempt 2: Regenerate once with units & decimals explicitly spelled out (+ plainTextOnly to avoid style leak)
+  const retrySpoken = expandDigitsForSpeech(normalizeForSpeech(paragraph.text));
+  const retryClipId = computeClipId(retrySpoken);
+  const synth2 = await ttsProvider.synthesize(retrySpoken, { plainTextOnly: true });
+  if (synth2.ok && synth2.data) {
+    const stt2 = await sttProvider.transcribe(synth2.data.audioBuffer, "audio/wav", hints, true);
+    if (stt2.ok && stt2.data) {
+      const check2 = verifyParagraphTranscriptMatch(
+        stt2.data.transcript,
+        { ...paragraph, spokenText: retrySpoken },
+        tests
+      );
+      if (check2.passed) {
+        setCachedClip(retryClipId, synth2.data.audioBuffer, retrySpoken, sessionId);
+        return {
+          ...paragraph,
+          spokenText: retrySpoken,
+          clipId: retryClipId,
+          verified: true,
+        };
+      }
+    }
+  }
+
+  // Attempt 3: Still failed -> switch to deterministic version of this paragraph
+  if (deterministicParagraph && deterministicParagraph.text !== paragraph.text) {
+    const detSpoken = deterministicParagraph.spokenText || normalizeForSpeech(deterministicParagraph.text);
+    const detClipId = computeClipId(detSpoken);
+    const detSynth = await ttsProvider.synthesize(detSpoken, { plainTextOnly: true });
+    if (detSynth.ok && detSynth.data) {
+      const detStt = await sttProvider.transcribe(detSynth.data.audioBuffer, "audio/wav", hints, true);
+      if (detStt.ok && detStt.data) {
+        const detCheck = verifyParagraphTranscriptMatch(
+          detStt.data.transcript,
+          { ...deterministicParagraph, spokenText: detSpoken },
+          tests
+        );
+        if (detCheck.passed) {
+          setCachedClip(detClipId, detSynth.data.audioBuffer, detSpoken, sessionId);
+          return {
+            ...deterministicParagraph,
+            spokenText: detSpoken,
+            source: "template",
+            clipId: detClipId,
+            verified: true,
+          };
+        }
+      }
+    }
+    return {
+      ...deterministicParagraph,
+      spokenText: detSpoken,
+      source: "template",
+      clipId: undefined,
+      verified: false,
+    };
+  }
+
+  return {
+    ...paragraph,
+    spokenText,
+    clipId: undefined,
+    verified: false,
+  };
+}
+
+export async function verifyBatchParagraphs(
+  paragraphs: BriefingParagraph[],
+  deterministicParagraphs: BriefingParagraph[],
+  allTests: TestResult[],
+  concurrency = 3,
+  sessionId?: string
+): Promise<BriefingParagraph[]> {
+  const results: BriefingParagraph[] = [...paragraphs];
+  const queue = paragraphs.map((p, index) => ({ p, index }));
+
+  async function worker() {
+    while (queue.length > 0) {
+      const current = queue.shift();
+      if (!current) break;
+      const { p, index } = current;
+
+      const detMatch = deterministicParagraphs.find((d) => d.kind === p.kind);
+      const referencedTests = (p.testIds || [])
+        .map((tid) => {
+          const match = /^t(\d+)$/.exec(tid);
+          if (!match) return undefined;
+          return allTests[parseInt(match[1], 10) - 1];
+        })
+        .filter((t): t is TestResult => Boolean(t));
+
+      try {
+        results[index] = await verifyParagraphAudioRoundTrip(p, detMatch, referencedTests, sessionId);
+      } catch {
+        results[index] = {
+          ...(detMatch || p),
+          source: detMatch ? "template" : p.source,
+          verified: false,
+        };
+      }
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(concurrency, paragraphs.length) }, () => worker());
   await Promise.all(workers);
 
   return results;

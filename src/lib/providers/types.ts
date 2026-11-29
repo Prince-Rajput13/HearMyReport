@@ -43,8 +43,12 @@ export interface TTSAudioResult {
   mimeType: "audio/wav";
 }
 
+export interface TTSSynthesizeOptions {
+  plainTextOnly?: boolean;
+}
+
 export interface TTSProvider {
-  synthesize(text: string): Promise<ProviderResult<TTSAudioResult>>;
+  synthesize(text: string, options?: TTSSynthesizeOptions): Promise<ProviderResult<TTSAudioResult>>;
 }
 
 export interface EmailAlertInput {

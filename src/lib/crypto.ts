@@ -1,3 +1,4 @@
+// server-only: imports Node crypto and server encryption secrets; never import from client components.
 import * as crypto from "crypto";
 
 const ALGORITHM = "aes-256-gcm";

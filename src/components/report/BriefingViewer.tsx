@@ -3,27 +3,48 @@
 import React, { useState } from "react";
 import {
   AlertCircle,
-  BookOpen,
+  Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   RotateCcw,
-  X,
 } from "lucide-react";
 import { sharedAudioController } from "@/lib/voice/audio-controller";
 import { useReportStore } from "@/store/useReportStore";
-import { BriefingSentence, TestResult } from "@/types/domain";
+import {
+  BriefingSentence,
+  computePartitionCounts,
+  TestResult,
+  UnparsedRow,
+} from "@/types/domain";
+import { HEADER_PATTERNS, FOOTER_PATTERNS } from "@/lib/pdf/patterns";
 import { AlertSheet } from "../ui/AlertSheet";
 import { RangeBar } from "../ui/RangeBar";
 import { formatMedicalUnit } from "../ui/ResultCard";
 import { TraceSheet, TraceSheetData } from "../ui/TraceSheet";
 import { TestResultRow } from "./TestResultRow";
 
+function filterReportUnmatchedRows(rows: UnparsedRow[]): UnparsedRow[] {
+  return rows.filter((r) => {
+    const text = (r.rawText || "").trim();
+    if (!text) return false;
+    if (HEADER_PATTERNS.some((p) => p.test(text))) return false;
+    if (FOOTER_PATTERNS.some((p) => p.test(text))) return false;
+    if (
+      /\b(?:patient|sample|client|doctor|signature|authenticated|technologist|consultant|location|scan\s*qr|passport)\b/i.test(
+        text
+      )
+    ) {
+      return false;
+    }
+    return true;
+  });
+}
+
 export function BriefingViewer() {
   const {
     briefingSentences,
-    currentSentenceIndex,
-    setSentenceIndex,
-    setPlaybackState,
+    briefingParagraphs,
     tests,
     unparsedRows,
     scannedPages,
@@ -31,84 +52,179 @@ export function BriefingViewer() {
   } = useReportStore();
 
   const [showNormalTests, setShowNormalTests] = useState(false);
+  const [showNoRangeTests, setShowNoRangeTests] = useState(false);
+  const [showNotIncluded, setShowNotIncluded] = useState(false);
   const [traceData, setTraceData] = useState<TraceSheetData | null>(null);
   const [alertSheetOpen, setAlertSheetOpen] = useState(false);
-  const [proseSheetOpen, setProseSheetOpen] = useState(false);
+  const [copiedText, setCopiedText] = useState(false);
 
-  const activeSentence = briefingSentences[currentSentenceIndex];
+  const handleCopyBriefing = async () => {
+    const copyContent =
+      briefingParagraphs && briefingParagraphs.length > 0
+        ? briefingParagraphs.map((p) => p.text).join("\n\n")
+        : briefingSentences.map((s) => s.text).join(" ");
 
-  // Replay sentence helper with single audio controller cancellation
+    if (!copyContent.trim()) return;
+    try {
+      await navigator.clipboard.writeText(copyContent);
+      setCopiedText(true);
+      setTimeout(() => setCopiedText(false), 2000);
+    } catch {}
+  };
+
+  // Replay single result's template sentence via shared audio controller
   const handleReplaySentence = (sentence: BriefingSentence) => {
     sharedAudioController.stopAll();
-    const idx = briefingSentences.findIndex((s) => s.id === sentence.id);
-    if (idx !== -1) {
-      setSentenceIndex(idx);
-      setPlaybackState("PLAYING");
+    if (sentence.clipId) {
+      sharedAudioController.playClip(`/api/tts/clip/${sentence.clipId}`, sentence.text);
+    } else {
+      sharedAudioController.playSpeech(sentence.text);
     }
   };
 
+  const totalPages = Math.max(
+    ...tests.map((t) => t.pageNumber),
+    ...scannedPages,
+    ...unparsedRows.map((r) => r.pageNumber),
+    1
+  );
+
+  const partition = computePartitionCounts(tests);
+  const totalResultsCount =
+    partition.inRange +
+    partition.high +
+    partition.low +
+    partition.conflict +
+    partition.qualitativeDiffers +
+    partition.noRangePrinted +
+    partition.pending +
+    unparsedRows.length;
+
   const criticalTest = tests.find((t) => t.deviationLevel === "CRITICAL");
   const abnormalTests = tests.filter(
-    (t) => (t.status === "HIGH" || t.status === "LOW" || t.status === "CONFLICT") && t.deviationLevel !== "CRITICAL"
+    (t) =>
+      (t.status === "HIGH" || t.status === "LOW" || t.status === "CONFLICT") &&
+      t.deviationLevel !== "CRITICAL"
   );
   const normalTests = tests.filter((t) => t.status === "NORMAL");
+  const noRangeTests = tests.filter(
+    (t) => t.status === "UNSPECIFIED" || !t.referenceRangeText || t.status === "RESULT_PENDING"
+  );
 
-  // Associate critical test with its spoken sentence
+  const highTests = abnormalTests.filter((t) => t.status === "HIGH");
+  const lowTests = abnormalTests.filter((t) => t.status === "LOW");
+  const otherAbnormalTests = abnormalTests.filter(
+    (t) => t.status !== "HIGH" && t.status !== "LOW"
+  );
+
+  const displayUnparsedRows = filterReportUnmatchedRows(unparsedRows);
+  const pagesSet = Array.from(new Set(displayUnparsedRows.map((r) => r.pageNumber))).sort(
+    (a, b) => a - b
+  );
+  const groupedUnparsedPages = pagesSet.map((page) => ({
+    page,
+    rows: displayUnparsedRows.filter((r) => r.pageNumber === page),
+  }));
+
   const criticalSentence = briefingSentences.find(
     (s) => s.kind === "ALERT" || (criticalTest && s.testResultRef?.name === criticalTest.name)
   );
 
+  const renderRow = (test: TestResult) => {
+    const matchingSentence = briefingSentences.find(
+      (s) =>
+        s.testResultRef?.name === test.name ||
+        (s.kind === "TEST_RESULT" && s.testResultRef?.canonicalName === test.canonicalName)
+    );
+
+    return (
+      <TestResultRow
+        key={test.name}
+        test={test}
+        matchingSentence={matchingSentence}
+        onHearAgain={matchingSentence ? () => handleReplaySentence(matchingSentence) : undefined}
+        onWhatIs={() =>
+          setTraceData({
+            test,
+            spokenSentence: matchingSentence?.text,
+            ruleUsed: "EXPLANATION",
+            mode: "EXPLAIN",
+          })
+        }
+        onHowChecked={() =>
+          setTraceData({
+            test,
+            spokenSentence: matchingSentence?.text,
+            ruleUsed: test.deviationLevel || "DEVIATION_LEVEL",
+            verified: matchingSentence?.verified ?? true,
+            mode: "TRACE",
+          })
+        }
+      />
+    );
+  };
+
   return (
     <div className="space-y-8 max-w-[720px] w-full">
-      {/* Header: Page Title (30, 700 Literata) & "Read as text" link */}
-      <header className="flex items-baseline justify-between gap-4 pb-2">
-        <h1 className="font-serif font-bold text-[30px] text-ink leading-tight">
-          Your briefing
-        </h1>
+      {/* 1. H1 "Report briefing" with muted subline "N results, P pages" and "Copy text" on right */}
+      <header className="flex items-start justify-between gap-4">
+        <div className="space-y-1">
+          <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
+            Report briefing
+          </h1>
+          <p className="font-sans text-[15px] text-ink-muted font-num tabular-nums">
+            {totalResultsCount} {totalResultsCount === 1 ? "result" : "results"}, {totalPages}{" "}
+            {totalPages === 1 ? "page" : "pages"}
+          </p>
+        </div>
+
         <button
           type="button"
-          onClick={() => setProseSheetOpen(true)}
-          className="font-sans text-[14px] text-teal hover:underline font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-teal"
+          onClick={handleCopyBriefing}
+          className="h-10 px-3.5 rounded-control border border-rose-line bg-paper hover:bg-rose-tint text-rose text-[15px] font-semibold flex items-center gap-1.5 transition-all duration-150 cursor-pointer shrink-0"
         >
-          <BookOpen className="w-4 h-4" />
-          <span>Read as text</span>
+          {copiedText ? (
+            <>
+              <Check className="w-[18px] h-[18px]" strokeWidth={1.5} />
+              <span>Copied</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-[18px] h-[18px]" strokeWidth={1.5} />
+              <span>Copy text</span>
+            </>
+          )}
         </button>
       </header>
 
-      {/* 1. Needs Attention (Critical Panel in Garnet) */}
+      {/* 2. Needs Attention (Garnet panel, only when a critical result exists) */}
       {criticalTest && (
         <section aria-labelledby="needs-attention-heading" className="space-y-3">
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-5 h-5 text-garnet" />
+            <AlertCircle className="w-[18px] h-[18px] text-garnet" strokeWidth={1.5} />
             <h2
               id="needs-attention-heading"
-              className="font-serif font-bold text-[22px] text-garnet"
+              className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink leading-tight"
             >
               Needs attention
             </h2>
           </div>
 
-          <div
-            className={`rounded-panel bg-garnet text-cream p-6 space-y-4 transition-all ${
-              criticalSentence && activeSentence?.id === criticalSentence.id
-                ? "ring-2 ring-rose"
-                : ""
-            }`}
-          >
+          <div className="rounded-panel bg-garnet text-cream p-6 space-y-4">
             <div className="flex items-baseline justify-between gap-3">
-              <h3 className="font-sans font-bold text-[22px] text-cream">
+              <h3 className="font-sans font-semibold text-[18px] text-cream">
                 {criticalTest.name}
               </h3>
-              <span className="font-sans text-[14px] text-cream/70 font-medium">
+              <span className="font-sans text-[13px] text-cream/80 font-medium font-num tabular-nums">
                 Page {criticalTest.pageNumber}
               </span>
             </div>
 
             <div className="flex items-baseline gap-2">
-              <span className="font-num font-bold text-[30px] text-cream tabular-nums">
+              <span className="font-num font-bold text-[32px] text-cream tabular-nums leading-none">
                 {criticalTest.value}
               </span>
-              <span className="font-sans text-[16px] text-cream/80">
+              <span className="font-sans text-[16px] text-cream/85">
                 {formatMedicalUnit(criticalTest.unit)}
               </span>
             </div>
@@ -125,15 +241,15 @@ export function BriefingViewer() {
               />
             </div>
 
-            <p className="font-serif text-[18px] text-cream/95 leading-relaxed font-medium">
+            <p className="font-sans text-[18px] text-cream leading-[1.65]">
               Please contact your doctor soon.
             </p>
 
-            <div className="flex flex-wrap items-center gap-3 pt-2">
+            <div className="flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => setAlertSheetOpen(true)}
-                className="py-2 px-4 rounded-control bg-cream text-garnet font-semibold text-[14px] hover:bg-cream/90 transition-colors focus-visible:outline-teal"
+                className="h-10 px-4 rounded-control bg-cream text-garnet font-semibold text-[15px] hover:brightness-92 transition-all duration-150 cursor-pointer"
               >
                 Let {associateAlert?.associateName || "someone"} know
               </button>
@@ -142,9 +258,9 @@ export function BriefingViewer() {
                 <button
                   type="button"
                   onClick={() => handleReplaySentence(criticalSentence)}
-                  className="py-2 px-4 rounded-control bg-cream/15 text-cream border border-cream/30 font-semibold text-[14px] hover:bg-cream/25 transition-colors flex items-center gap-1.5 focus-visible:outline-teal"
+                  className="h-10 px-4 rounded-control bg-cream/15 text-cream border border-cream/30 font-semibold text-[15px] hover:bg-cream/25 transition-all duration-150 flex items-center gap-1.5 cursor-pointer"
                 >
-                  <RotateCcw className="w-4 h-4" />
+                  <RotateCcw className="w-[18px] h-[18px]" strokeWidth={1.5} />
                   <span>Hear this again</span>
                 </button>
               )}
@@ -160,7 +276,7 @@ export function BriefingViewer() {
                     mode: "TRACE",
                   })
                 }
-                className="text-[14px] text-cream/80 hover:text-cream underline ml-auto cursor-pointer focus-visible:outline-teal"
+                className="text-[13px] text-cream/85 hover:text-cream underline ml-auto cursor-pointer"
               >
                 How this was checked
               </button>
@@ -169,155 +285,206 @@ export function BriefingViewer() {
         </section>
       )}
 
-      {/* 2. Outside the report's range (Container in rose-wash with 1px rose-tint border) */}
-      <section aria-labelledby="outside-range-heading" className="space-y-3">
+      {/* 3. Results with Outside list grouped High and Low */}
+      <section aria-labelledby="results-heading" className="space-y-3">
         <div className="flex items-center gap-2.5">
           <h2
-            id="outside-range-heading"
-            className="font-serif font-bold text-[22px] text-ink"
+            id="results-heading"
+            className="font-sans font-semibold text-[20px] tracking-[-0.01em] text-ink leading-tight"
           >
-            Outside the report&apos;s range
+            Results
           </h2>
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-control font-num text-[14px] font-bold bg-rose-tint text-rose border border-rose/30 tabular-nums">
-            {abnormalTests.length}
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-control font-num text-[13px] font-semibold bg-rose-tint text-rose border border-rose-line tabular-nums">
+            {abnormalTests.length} outside range
           </span>
         </div>
 
         {abnormalTests.length > 0 ? (
-          <div className="bg-rose-wash rounded-panel border border-rose-tint overflow-hidden">
-            {abnormalTests.map((test) => {
-              const matchingSentence = briefingSentences.find(
-                (s) =>
-                  s.testResultRef?.name === test.name ||
-                  (s.kind === "TEST_RESULT" && s.testResultRef?.canonicalName === test.canonicalName)
-              );
+          <div className="bg-rose-tint rounded-panel border border-rose-line overflow-hidden divide-y divide-rose-line">
+            {highTests.length > 0 && (
+              <div>
+                <div className="font-sans font-semibold text-[15px] text-ink px-6 pt-4 pb-1.5">
+                  High · <span className="font-num tabular-nums">{highTests.length}</span>
+                </div>
+                <div className="divide-y divide-rose-line">{highTests.map(renderRow)}</div>
+              </div>
+            )}
 
-              const isSentenceActive =
-                activeSentence &&
-                (activeSentence.id === matchingSentence?.id ||
-                  activeSentence.testResultRef?.name === test.name);
+            {lowTests.length > 0 && (
+              <div>
+                <div className="font-sans font-semibold text-[15px] text-ink px-6 pt-4 pb-1.5">
+                  Low · <span className="font-num tabular-nums">{lowTests.length}</span>
+                </div>
+                <div className="divide-y divide-rose-line">{lowTests.map(renderRow)}</div>
+              </div>
+            )}
 
-              return (
-                <TestResultRow
-                  key={test.name}
-                  test={test}
-                  isSpeaking={Boolean(isSentenceActive)}
-                  matchingSentence={matchingSentence}
-                  onHearAgain={matchingSentence ? () => handleReplaySentence(matchingSentence) : undefined}
-                  onWhatIs={() =>
-                    setTraceData({
-                      test,
-                      spokenSentence: matchingSentence?.text,
-                      ruleUsed: "EXPLANATION",
-                      mode: "EXPLAIN",
-                    })
-                  }
-                  onHowChecked={() =>
-                    setTraceData({
-                      test,
-                      spokenSentence: matchingSentence?.text,
-                      ruleUsed: test.deviationLevel || "DEVIATION_LEVEL",
-                      verified: matchingSentence?.verified ?? true,
-                      mode: "TRACE",
-                    })
-                  }
-                />
-              );
-            })}
+            {otherAbnormalTests.length > 0 && (
+              <div>
+                <div className="font-sans font-semibold text-[15px] text-ink px-6 pt-4 pb-1.5">
+                  Other outside range ·{" "}
+                  <span className="font-num tabular-nums">{otherAbnormalTests.length}</span>
+                </div>
+                <div className="divide-y divide-rose-line">
+                  {otherAbnormalTests.map(renderRow)}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
-          <div className="bg-paper rounded-panel border border-line p-6 text-center text-ink-muted text-[14px]">
-            No abnormal or out-of-range test values detected in this report.
+          <div className="bg-paper rounded-panel border border-line p-6 text-left text-ink-muted text-[16px]">
+            All measured results with reference ranges are within the report&apos;s intervals.
           </div>
         )}
 
-        {/* Age note once after abnormal section if any test is age-sensitive */}
         {abnormalTests.some((t) => t.ageSensitive) && (
-          <p className="font-serif italic text-[14px] text-ink-muted pt-1">
-            Normal ranges for some tests can differ by age, so your doctor will interpret them for your age profile.
+          <p className="font-sans text-[15px] text-ink-muted pt-1">
+            Normal ranges for some tests can differ by age, so your doctor will interpret them for
+            your age profile.
           </p>
         )}
       </section>
 
-      {/* 3. Within the report's range (Collapsed on paper with 1px line border) */}
-      <section aria-labelledby="within-range-heading" className="space-y-3">
-        <button
-          type="button"
-          onClick={() => setShowNormalTests(!showNormalTests)}
-          className="flex items-center gap-2.5 group cursor-pointer focus-visible:outline-teal"
-          aria-expanded={showNormalTests}
-        >
-          <div className="flex items-center gap-2">
-            {showNormalTests ? (
-              <ChevronUp className="w-5 h-5 text-ink-muted group-hover:text-ink transition-colors" />
-            ) : (
-              <ChevronDown className="w-5 h-5 text-ink-muted group-hover:text-ink transition-colors" />
-            )}
-            <h2
-              id="within-range-heading"
-              className="font-serif font-bold text-[22px] text-ink"
+      {/* 4. Compact Disclosure Panel: ONE bordered panel with 56px rows */}
+      <section aria-label="Additional report sections">
+        <div className="bg-paper rounded-panel border border-line divide-y divide-line overflow-hidden">
+          {/* Row A: Within the report's range */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowNormalTests(!showNormalTests)}
+              className="w-full min-h-[56px] px-6 flex items-center justify-between gap-4 hover:bg-cream/50 transition-all duration-150 cursor-pointer text-left"
+              aria-expanded={showNormalTests}
             >
-              Within the report&apos;s range
-            </h2>
-          </div>
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-control font-num text-[14px] font-bold bg-teal-tint text-teal border border-teal/30 tabular-nums">
-            {normalTests.length}
-          </span>
-        </button>
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="font-sans text-[16px] font-semibold text-ink">
+                  Within the report&apos;s range
+                </span>
+                <span className="inline-flex items-center px-2.5 py-0.5 rounded-control font-num text-[13px] font-semibold bg-teal-tint text-teal border border-teal/30 tabular-nums">
+                  {normalTests.length}
+                </span>
+              </div>
+              {showNormalTests ? (
+                <ChevronUp className="w-[18px] h-[18px] text-ink-muted shrink-0" strokeWidth={1.5} />
+              ) : (
+                <ChevronDown className="w-[18px] h-[18px] text-ink-muted shrink-0" strokeWidth={1.5} />
+              )}
+            </button>
 
-        {showNormalTests && (
-          <div className="bg-paper rounded-panel border border-line overflow-hidden animate-in fade-in duration-150">
-            {normalTests.map((test) => (
-              <TestResultRow
-                key={test.name}
-                test={test}
-                isWithin={true}
-              />
-            ))}
+            {showNormalTests && (
+              <div className="border-t border-line bg-paper">
+                {normalTests.length > 0 ? (
+                  normalTests.map((test) => (
+                    <TestResultRow key={test.name} test={test} isWithin={true} />
+                  ))
+                ) : (
+                  <p className="px-6 py-4 text-[15px] text-ink-muted">
+                    No tests with normal intervals found in this report.
+                  </p>
+                )}
+              </div>
+            )}
           </div>
-        )}
+
+          {/* Row B: No range printed */}
+          {noRangeTests.length > 0 && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowNoRangeTests(!showNoRangeTests)}
+                className="w-full min-h-[56px] px-6 flex items-center justify-between gap-4 hover:bg-cream/50 transition-all duration-150 cursor-pointer text-left"
+                aria-expanded={showNoRangeTests}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="font-sans text-[16px] font-semibold text-ink">
+                    No range printed
+                  </span>
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-control font-num text-[13px] font-semibold bg-cream text-ink-muted border border-line tabular-nums">
+                    {noRangeTests.length}
+                  </span>
+                </div>
+                {showNoRangeTests ? (
+                  <ChevronUp className="w-[18px] h-[18px] text-ink-muted shrink-0" strokeWidth={1.5} />
+                ) : (
+                  <ChevronDown className="w-[18px] h-[18px] text-ink-muted shrink-0" strokeWidth={1.5} />
+                )}
+              </button>
+
+              {showNoRangeTests && (
+                <div className="border-t border-line bg-paper">
+                  {noRangeTests.map((test) => (
+                    <TestResultRow key={test.name} test={test} isNoRange={true} />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Row C: Not included in this briefing */}
+          {displayUnparsedRows.length > 0 && (
+            <div id="not-included-section" className="scroll-mt-24">
+              <button
+                type="button"
+                onClick={() => setShowNotIncluded(!showNotIncluded)}
+                className="w-full min-h-[56px] px-6 flex items-center justify-between gap-4 hover:bg-cream/50 transition-all duration-150 cursor-pointer text-left"
+                aria-expanded={showNotIncluded}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="font-sans text-[16px] font-semibold text-ink">
+                    Not included in this briefing
+                  </span>
+                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-control font-num text-[13px] font-semibold bg-cream text-ink-muted border border-line tabular-nums">
+                    {displayUnparsedRows.length}
+                  </span>
+                </div>
+                {showNotIncluded ? (
+                  <ChevronUp className="w-[18px] h-[18px] text-ink-muted shrink-0" strokeWidth={1.5} />
+                ) : (
+                  <ChevronDown className="w-[18px] h-[18px] text-ink-muted shrink-0" strokeWidth={1.5} />
+                )}
+              </button>
+
+              {showNotIncluded && (
+                <div className="border-t border-line p-6 space-y-4 bg-paper">
+                  <p className="font-sans text-[15px] text-ink-muted leading-relaxed">
+                    These lines could not be matched to a test, so they are not in this briefing.
+                    Please check these pages in your original report.
+                  </p>
+
+                  <div className="space-y-3 divide-y divide-line/60">
+                    {groupedUnparsedPages.map(({ page, rows }) => (
+                      <div key={page} className="pt-3 first:pt-0 space-y-1.5">
+                        <div className="font-sans text-[15px] font-semibold text-ink font-num tabular-nums">
+                          Page {page} · {rows.length} {rows.length === 1 ? "line" : "lines"}
+                        </div>
+                        <details className="group">
+                          <summary className="text-[13px] font-sans font-semibold text-rose hover:underline cursor-pointer select-none">
+                            Show the lines
+                          </summary>
+                          <div className="mt-2 p-3 bg-cream rounded-control border border-line space-y-1 font-mono text-[13px] text-ink overflow-x-auto">
+                            {rows.map((r, i) => (
+                              <div key={i} className="truncate">
+                                {r.rawText}
+                              </div>
+                            ))}
+                          </div>
+                        </details>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </section>
 
-      {/* 4. What I couldn't read (if any) */}
-      {(unparsedRows.length > 0 || scannedPages.length > 0) && (
-        <section aria-labelledby="couldnt-read-heading" className="space-y-3 pt-2">
-          <h2
-            id="couldnt-read-heading"
-            className="font-serif font-bold text-[22px] text-ink"
-          >
-            What I couldn&apos;t read
-          </h2>
-
-          <div className="bg-paper rounded-panel border border-line p-5 space-y-2 text-[14px] text-ink-muted leading-relaxed">
-            {unparsedRows.map((r, i) => (
-              <p key={i} className="flex items-start gap-2">
-                <span className="text-rose font-bold">•</span>
-                <span>
-                  I couldn&apos;t read 1 row on page {r.pageNumber}. I skipped it instead of guessing.
-                </span>
-              </p>
-            ))}
-
-            {scannedPages.map((pageNum) => (
-              <p key={pageNum} className="flex items-start gap-2">
-                <span className="text-rose font-bold">•</span>
-                <span>
-                  Page {pageNum} is a scanned image, so I couldn&apos;t read it. Please check it with your doctor.
-                </span>
-              </p>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Trace Sheet modal for inspection */}
       <TraceSheet
         isOpen={Boolean(traceData)}
         onClose={() => setTraceData(null)}
         data={traceData}
       />
 
-      {/* Alert Sheet dialog for close associate communication */}
       {criticalTest && (
         <AlertSheet
           isOpen={alertSheetOpen}
@@ -327,51 +494,6 @@ export function BriefingViewer() {
           whatsappUrl={associateAlert?.whatsappUrl}
           smsUrl={associateAlert?.smsUrl}
         />
-      )}
-
-      {/* "Read as text" Side Sheet Modal */}
-      {proseSheetOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="prose-sheet-title"
-          className="fixed inset-0 z-50 flex items-center justify-end bg-ink/30 backdrop-blur-xs animate-in fade-in duration-200"
-        >
-          <div
-            className="fixed inset-0"
-            onClick={() => setProseSheetOpen(false)}
-          />
-
-          <div className="relative w-full max-w-lg h-full bg-paper border-l border-line p-6 sm:p-8 flex flex-col justify-between overflow-y-auto shadow-2xl z-10 animate-in slide-in-from-right duration-250">
-            <div className="space-y-6">
-              <div className="flex items-center justify-between border-b border-line pb-4">
-                <h3 id="prose-sheet-title" className="font-serif font-bold text-[22px] text-ink">
-                  Report briefing prose
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setProseSheetOpen(false)}
-                  className="p-1 rounded-control text-ink-muted hover:text-ink hover:bg-cream transition-colors cursor-pointer focus-visible:outline-teal"
-                  aria-label="Close text briefing"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-
-              <div className="space-y-4 font-serif text-[18px] text-ink leading-[1.75]">
-                {briefingSentences.map((sentence) => (
-                  <p key={sentence.id} className="text-ink">
-                    {sentence.text}
-                  </p>
-                ))}
-              </div>
-            </div>
-
-            <div className="pt-6 mt-6 border-t border-line text-center text-[14px] text-ink-muted">
-              This app explains what your report says. It is not a doctor.
-            </div>
-          </div>
-        </div>
       )}
     </div>
   );

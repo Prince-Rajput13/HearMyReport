@@ -86,13 +86,13 @@ export default function LoginPage() {
           {/* Left: Editorial promise & illustration */}
           <div className="space-y-6">
             <div className="space-y-3">
-              <span className="inline-block px-3 py-1 rounded-control bg-rose-tint text-rose text-xs font-bold border border-rose">
+              <span className="inline-block px-3 py-1 rounded-control bg-rose-tint text-rose text-[13px] font-semibold border border-rose-line">
                 Voice-first lab explainer
               </span>
-              <h1 className="font-serif text-3xl sm:text-4xl text-ink leading-tight font-bold">
+              <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
                 Understand your lab report by listening
               </h1>
-              <p className="text-base text-ink-muted leading-relaxed">
+              <p className="text-[16px] text-ink-muted leading-relaxed">
                 HearMyReport turns dense multi-page pathology reports into a calm, spoken medical briefing with every number verified against the original printed page.
               </p>
             </div>
@@ -183,10 +183,10 @@ export default function LoginPage() {
             </div>
 
             <div className="mb-6">
-              <h2 className="font-serif text-2xl font-bold text-ink">
+              <h2 className="font-sans text-[20px] font-semibold tracking-[-0.01em] text-ink">
                 {isRegister ? "Create an account" : "Sign in to your account"}
               </h2>
-              <p className="text-sm text-ink-muted mt-1">
+              <p className="text-[15px] text-ink-muted mt-1">
                 {isRegister
                   ? "First time? Enter your email and choose a password (min 6 characters) to register."
                   : "Sign in with your email to access your reports, voice briefings, and question history."}
@@ -206,7 +206,7 @@ export default function LoginPage() {
                       setIsRegister(true);
                       setErrorMsg(null);
                     }}
-                    className="text-xs font-bold text-teal underline hover:opacity-90 block cursor-pointer"
+                    className="text-xs font-bold text-rose underline hover:text-rose-ink block cursor-pointer"
                   >
                     Click here to create account with this email →
                   </button>
@@ -272,7 +272,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full mt-3 py-3 rounded-control bg-teal hover:opacity-90 disabled:opacity-50 text-cream font-bold text-sm transition-opacity cursor-pointer focus-visible:outline-teal"
+                className="w-full mt-3 h-10 rounded-control bg-rose hover:brightness-92 disabled:opacity-50 text-cream font-semibold text-[15px] transition-all duration-150 cursor-pointer"
               >
                 {loading ? "Processing..." : isRegister ? "Create account" : "Sign in"}
               </button>
@@ -285,7 +285,7 @@ export default function LoginPage() {
                   setErrorMsg(null);
                   setIsRegister(!isRegister);
                 }}
-                className="text-xs font-bold text-teal hover:underline cursor-pointer"
+                className="text-xs font-bold text-rose hover:underline hover:text-rose-ink cursor-pointer"
               >
                 {isRegister
                   ? "Already have an account? Sign in"
@@ -296,7 +296,7 @@ export default function LoginPage() {
                 <button
                   type="button"
                   onClick={handleContinueDemo}
-                  className="inline-flex items-center gap-1.5 text-xs text-ink-muted hover:text-ink transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 text-xs text-ink-muted hover:text-rose transition-colors cursor-pointer"
                 >
                   <span>Try the sample report</span>
                   <ArrowRight className="w-3.5 h-3.5" />

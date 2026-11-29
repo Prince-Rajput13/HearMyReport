@@ -47,7 +47,7 @@ export function ResultCard({
       {/* Top Header: Test Name, Page Reference & Status */}
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex items-baseline gap-2.5">
-          <h3 className="font-serif font-bold text-xl text-ink">
+          <h3 className="font-sans font-semibold text-[18px] text-ink">
             {test.name}
           </h3>
           <span className="text-xs text-ink-muted">
@@ -96,7 +96,7 @@ export function ResultCard({
                 }`}
               >
                 <div className="space-y-1 flex-1">
-                  <p className="font-serif text-base text-ink leading-relaxed">
+                  <p className="font-sans text-[16px] text-ink leading-relaxed">
                     &ldquo;{sent.text}&rdquo;
                   </p>
 

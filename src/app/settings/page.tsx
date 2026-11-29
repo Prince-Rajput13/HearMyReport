@@ -117,23 +117,23 @@ export default function SettingsPage() {
 
       <main className="flex-1 max-w-3xl mx-auto w-full px-4 sm:px-6 py-8 sm:py-12 space-y-8">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-ink">
+          <h1 className="font-serif font-normal text-[34px] text-rose-ink leading-tight">
             Account and clinical settings
           </h1>
-          <p className="text-sm text-ink-muted mt-1">
+          <p className="text-[15px] text-ink-muted mt-1">
             Choose your age interval for clinical reference ranges and manage emergency close associates.
           </p>
         </div>
 
         {successMsg && (
-          <div className="p-4 rounded-panel bg-teal-tint border border-teal text-teal font-medium text-sm flex items-center gap-2">
-            <CheckCircle2 className="w-5 h-5 text-teal shrink-0" />
+          <div className="p-4 rounded-panel bg-teal-tint border border-teal text-teal font-medium text-[15px] flex items-center gap-2">
+            <CheckCircle2 className="w-[18px] h-[18px] text-teal shrink-0" strokeWidth={1.5} />
             <span>{successMsg}</span>
           </div>
         )}
 
         {errorMsg && (
-          <div className="p-4 rounded-panel bg-rose-tint border border-rose text-rose font-medium text-sm flex items-center gap-2">
+          <div className="p-4 rounded-panel bg-rose-tint border border-rose-line text-rose font-medium text-[15px] flex items-center gap-2">
             <span>{errorMsg}</span>
           </div>
         )}
@@ -142,11 +142,11 @@ export default function SettingsPage() {
           {/* Age Bracket Card */}
           <div className="bg-paper rounded-panel p-6 border border-line space-y-4">
             <div>
-              <h2 className="font-serif text-lg font-bold text-ink flex items-center gap-2">
-                <User className="w-4 h-4 text-teal" />
+              <h2 className="font-sans text-[20px] font-semibold tracking-[-0.01em] text-ink flex items-center gap-2">
+                <User className="w-[18px] h-[18px] text-rose" strokeWidth={1.5} />
                 <span>Reference range age bracket</span>
               </h2>
-              <p className="text-xs text-ink-muted mt-1">
+              <p className="text-[13px] text-ink-muted mt-1">
                 Changing your age bucket recomputes statuses across the active report session immediately without re-uploading.
               </p>
             </div>
@@ -197,7 +197,7 @@ export default function SettingsPage() {
           <button
             type="submit"
             disabled={saving}
-            className="w-full py-3.5 rounded-control bg-teal hover:opacity-90 disabled:opacity-50 text-cream font-bold text-sm transition-opacity cursor-pointer focus-visible:outline-teal"
+            className="w-full h-10 rounded-control bg-rose hover:brightness-92 disabled:opacity-50 text-cream font-semibold text-[15px] transition-all duration-150 cursor-pointer"
           >
             {saving ? "Saving changes..." : "Save settings"}
           </button>
