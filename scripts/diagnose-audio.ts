@@ -80,7 +80,9 @@ async function diagnose() {
     // Check for DC pop / click at boundary:
     // If samples[0] != 0 or samples[last] != 0, a sudden step from 0 creates a pop.
     // Also check if audio has high-frequency truncation or non-zero end.
-    const outPath = `/tmp/clip-${i + 1}.wav`;
+    const outDir = path.join(process.cwd(), ".next");
+    if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
+    const outPath = path.join(outDir, `clip-${i + 1}.wav`);
     fs.writeFileSync(outPath, wavBuf);
     console.log(`  Saved to ${outPath}`);
   }

@@ -1,17 +1,46 @@
 /**
+ * Extracts raw PCM audio bytes from a RIFF/WAVE container.
+ * Crucially stops at the exact end of the 'data' chunk and discards any trailing
+ * non-audio metadata chunks (such as Google Gemini's ~7.6 KB C2PA cryptographic provenance
+ * signature chunk), which otherwise get played as harsh static/buzzing noise.
+ */
+function extractPcmFromContainer(buf: Buffer): Buffer {
+  if (
+    buf.length >= 12 &&
+    buf.slice(0, 4).toString("ascii") === "RIFF" &&
+    buf.slice(8, 12).toString("ascii") === "WAVE"
+  ) {
+    let offset = 12;
+    while (offset + 8 <= buf.length) {
+      const chunkId = buf.slice(offset, offset + 4).toString("ascii");
+      const chunkSize = buf.readUInt32LE(offset + 4);
+      if (chunkId === "data") {
+        const dataStart = offset + 8;
+        const dataEnd = Math.min(buf.length, dataStart + chunkSize);
+        return buf.slice(dataStart, dataEnd);
+      }
+      offset += 8 + chunkSize + (chunkSize % 2 !== 0 ? 1 : 0);
+    }
+    // Fallback if 'data' chunk header was not cleanly found
+    if (buf.length >= 44) {
+      return buf.slice(44);
+    }
+  }
+  return buf;
+}
+
+/**
  * Sanitizes 16-bit signed mono PCM audio buffer:
- * 1. Strips embedded 44-byte RIFF headers if present (preventing header static noise).
+ * 1. Accurately extracts ONLY the 'data' chunk from RIFF/WAVE containers (discarding trailing C2PA metadata).
  * 2. Enforces even byte length (preventing 16-bit byte misalignment static).
  * 3. Removes global DC offset (centers audio around 0).
- * 4. Applies an 8 ms smooth fade-in and fade-out to eliminate boundary pops and buzz.
+ * 4. Applies a smooth raised-cosine fade-in (8 ms) and fade-out (12 ms) to eliminate boundary pops and buzz.
  */
 export function sanitizePcm16(pcmData: Buffer | Uint8Array, sampleRate = 24000): Buffer {
   let buf = Buffer.isBuffer(pcmData) ? pcmData : Buffer.from(pcmData);
 
-  // 1. Strip embedded RIFF/WAVE header if present
-  if (buf.length >= 44 && buf.slice(0, 4).toString("ascii") === "RIFF") {
-    buf = buf.slice(44);
-  }
+  // 1. Accurately extract PCM samples from RIFF container if present
+  buf = extractPcmFromContainer(buf);
 
   // 2. Enforce even byte length for 16-bit samples
   if (buf.length % 2 !== 0) {
@@ -32,22 +61,22 @@ export function sanitizePcm16(pcmData: Buffer | Uint8Array, sampleRate = 24000):
 
   // 3. Remove DC offset
   const dcOffset = Math.round(sum / numSamples);
-  if (Math.abs(dcOffset) > 10) {
+  if (Math.abs(dcOffset) > 5) {
     for (let i = 0; i < numSamples; i++) {
       samples[i] = Math.max(-32768, Math.min(32767, samples[i] - dcOffset));
     }
   }
 
-  // 4. Apply 8 ms fade-in and fade-out (at 24kHz, 8ms = ~192 samples)
-  const fadeSamples = Math.min(Math.round(sampleRate * 0.008), Math.floor(numSamples / 2));
-  for (let i = 0; i < fadeSamples; i++) {
-    // Smooth raised-cosine window: 0.5 * (1 - cos(pi * i / fadeSamples))
-    const factor = 0.5 * (1 - Math.cos((Math.PI * i) / fadeSamples));
-
-    // Fade-in at start
+  // 4. Apply smooth raised-cosine fade-in (8 ms) and fade-out (12 ms)
+  const fadeInSamples = Math.min(Math.round(sampleRate * 0.008), Math.floor(numSamples / 2));
+  for (let i = 0; i < fadeInSamples; i++) {
+    const factor = 0.5 * (1 - Math.cos((Math.PI * i) / fadeInSamples));
     samples[i] = Math.round(samples[i] * factor);
+  }
 
-    // Fade-out at end
+  const fadeOutSamples = Math.min(Math.round(sampleRate * 0.012), Math.floor(numSamples / 2));
+  for (let i = 0; i < fadeOutSamples; i++) {
+    const factor = 0.5 * (1 - Math.cos((Math.PI * i) / fadeOutSamples));
     const endIdx = numSamples - 1 - i;
     samples[endIdx] = Math.round(samples[endIdx] * factor);
   }
