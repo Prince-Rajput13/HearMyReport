@@ -1,7 +1,14 @@
 "use client";
 
 import React, { useState } from "react";
-import { AlertCircle, ChevronDown, ChevronRight, Info, RotateCcw, ShieldCheck } from "lucide-react";
+import {
+  AlertCircle,
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  RotateCcw,
+  X,
+} from "lucide-react";
 import { sharedAudioController } from "@/lib/voice/audio-controller";
 import { useReportStore } from "@/store/useReportStore";
 import { BriefingSentence, TestResult } from "@/types/domain";
@@ -9,6 +16,7 @@ import { AlertSheet } from "../ui/AlertSheet";
 import { RangeBar } from "../ui/RangeBar";
 import { formatMedicalUnit } from "../ui/ResultCard";
 import { TraceSheet, TraceSheetData } from "../ui/TraceSheet";
+import { TestResultRow } from "./TestResultRow";
 
 export function BriefingViewer() {
   const {
@@ -25,6 +33,7 @@ export function BriefingViewer() {
   const [showNormalTests, setShowNormalTests] = useState(false);
   const [traceData, setTraceData] = useState<TraceSheetData | null>(null);
   const [alertSheetOpen, setAlertSheetOpen] = useState(false);
+  const [proseSheetOpen, setProseSheetOpen] = useState(false);
 
   const activeSentence = briefingSentences[currentSentenceIndex];
 
@@ -40,7 +49,7 @@ export function BriefingViewer() {
 
   const criticalTest = tests.find((t) => t.deviationLevel === "CRITICAL");
   const abnormalTests = tests.filter(
-    (t) => (t.status === "HIGH" || t.status === "LOW") && t.deviationLevel !== "CRITICAL"
+    (t) => (t.status === "HIGH" || t.status === "LOW" || t.status === "CONFLICT") && t.deviationLevel !== "CRITICAL"
   );
   const normalTests = tests.filter((t) => t.status === "NORMAL");
 
@@ -49,37 +58,35 @@ export function BriefingViewer() {
     (s) => s.kind === "ALERT" || (criticalTest && s.testResultRef?.name === criticalTest.name)
   );
 
-  // Helper for plain English deviation text
-  const getDeviationPhrase = (test: TestResult): string => {
-    if (test.status === "HIGH") {
-      if (test.deviationLevel === "MILD") return "slightly above";
-      if (test.deviationLevel === "MARKED" || test.deviationLevel === "CRITICAL") return "well above";
-      return "above";
-    }
-    if (test.status === "LOW") {
-      if (test.deviationLevel === "MILD") return "slightly below";
-      if (test.deviationLevel === "MARKED" || test.deviationLevel === "CRITICAL") return "well below";
-      return "below";
-    }
-    return "within";
-  };
-
   return (
-    <div className="space-y-8 max-w-[680px]">
-      <header className="pb-2">
-        <h1 className="font-serif font-bold text-2xl text-ink">Your briefing</h1>
+    <div className="space-y-8 max-w-[720px] w-full">
+      {/* Header: Page Title (30, 700 Literata) & "Read as text" link */}
+      <header className="flex items-baseline justify-between gap-4 pb-2">
+        <h1 className="font-serif font-bold text-[30px] text-ink leading-tight">
+          Your briefing
+        </h1>
+        <button
+          type="button"
+          onClick={() => setProseSheetOpen(true)}
+          className="font-sans text-[14px] text-teal hover:underline font-semibold flex items-center gap-1.5 cursor-pointer focus-visible:outline-teal"
+        >
+          <BookOpen className="w-4 h-4" />
+          <span>Read as text</span>
+        </button>
       </header>
 
       {/* 1. Needs Attention (Critical Panel in Garnet) */}
       {criticalTest && (
         <section aria-labelledby="needs-attention-heading" className="space-y-3">
-          <h2
-            id="needs-attention-heading"
-            className="font-serif font-bold text-lg text-garnet flex items-center gap-2"
-          >
-            <AlertCircle className="w-5 h-5" />
-            <span>Needs attention</span>
-          </h2>
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-5 h-5 text-garnet" />
+            <h2
+              id="needs-attention-heading"
+              className="font-serif font-bold text-[22px] text-garnet"
+            >
+              Needs attention
+            </h2>
+          </div>
 
           <div
             className={`rounded-panel bg-garnet text-cream p-6 space-y-4 transition-all ${
@@ -89,19 +96,19 @@ export function BriefingViewer() {
             }`}
           >
             <div className="flex items-baseline justify-between gap-3">
-              <h3 className="font-serif font-bold text-2xl text-cream">
+              <h3 className="font-sans font-bold text-[22px] text-cream">
                 {criticalTest.name}
               </h3>
-              <span className="font-sans text-xs text-cream/70 font-medium">
+              <span className="font-sans text-[14px] text-cream/70 font-medium">
                 Page {criticalTest.pageNumber}
               </span>
             </div>
 
             <div className="flex items-baseline gap-2">
-              <span className="font-num font-bold text-3xl text-cream tabular-nums">
+              <span className="font-num font-bold text-[30px] text-cream tabular-nums">
                 {criticalTest.value}
               </span>
-              <span className="font-sans text-sm text-cream/80">
+              <span className="font-sans text-[16px] text-cream/80">
                 {formatMedicalUnit(criticalTest.unit)}
               </span>
             </div>
@@ -118,7 +125,7 @@ export function BriefingViewer() {
               />
             </div>
 
-            <p className="font-serif text-base text-cream/95 leading-relaxed font-medium">
+            <p className="font-serif text-[18px] text-cream/95 leading-relaxed font-medium">
               Please contact your doctor soon.
             </p>
 
@@ -126,7 +133,7 @@ export function BriefingViewer() {
               <button
                 type="button"
                 onClick={() => setAlertSheetOpen(true)}
-                className="py-2 px-4 rounded-control bg-cream text-garnet font-semibold text-sm hover:bg-cream/90 transition-colors focus-visible:outline-teal"
+                className="py-2 px-4 rounded-control bg-cream text-garnet font-semibold text-[14px] hover:bg-cream/90 transition-colors focus-visible:outline-teal"
               >
                 Let {associateAlert?.associateName || "someone"} know
               </button>
@@ -135,7 +142,7 @@ export function BriefingViewer() {
                 <button
                   type="button"
                   onClick={() => handleReplaySentence(criticalSentence)}
-                  className="py-2 px-4 rounded-control bg-cream/15 text-cream border border-cream/30 font-semibold text-sm hover:bg-cream/25 transition-colors flex items-center gap-1.5 focus-visible:outline-teal"
+                  className="py-2 px-4 rounded-control bg-cream/15 text-cream border border-cream/30 font-semibold text-[14px] hover:bg-cream/25 transition-colors flex items-center gap-1.5 focus-visible:outline-teal"
                 >
                   <RotateCcw className="w-4 h-4" />
                   <span>Hear this again</span>
@@ -153,7 +160,7 @@ export function BriefingViewer() {
                     mode: "TRACE",
                   })
                 }
-                className="text-xs text-cream/80 hover:text-cream underline ml-auto cursor-pointer focus-visible:outline-teal"
+                className="text-[14px] text-cream/80 hover:text-cream underline ml-auto cursor-pointer focus-visible:outline-teal"
               >
                 How this was checked
               </button>
@@ -162,179 +169,126 @@ export function BriefingViewer() {
         </section>
       )}
 
-      {/* 2. Outside the report's range (Continuous Reading Flow in Literata) */}
-      <section aria-labelledby="outside-range-heading" className="space-y-4">
-        <h2
-          id="outside-range-heading"
-          className="font-serif font-bold text-xl text-ink"
-        >
-          Outside the report&apos;s range ({abnormalTests.length})
-        </h2>
-
-        <div className="space-y-3">
-          {abnormalTests.map((test) => {
-            const matchingSentence = briefingSentences.find(
-              (s) =>
-                s.testResultRef?.name === test.name ||
-                (s.kind === "TEST_RESULT" && s.testResultRef?.canonicalName === test.canonicalName)
-            );
-
-            const isSentenceActive =
-              activeSentence &&
-              (activeSentence.id === matchingSentence?.id ||
-                activeSentence.testResultRef?.name === test.name);
-
-            const devPhrase = getDeviationPhrase(test);
-            const rangeText = test.referenceRangeText
-              ? `the report's range of ${test.referenceRangeText}`
-              : "the expected range";
-
-            return (
-              <div
-                key={test.name}
-                tabIndex={0}
-                role="button"
-                aria-label={`Jump to ${test.name} result`}
-                onClick={() => matchingSentence && handleReplaySentence(matchingSentence)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    if (matchingSentence) handleReplaySentence(matchingSentence);
-                  }
-                }}
-                className={`group relative p-3.5 -mx-3.5 rounded-control transition-colors cursor-pointer focus-visible:outline-teal ${
-                  isSentenceActive
-                    ? "bg-teal-tint"
-                    : "hover:bg-paper/80"
-                }`}
-              >
-                <p className="font-serif text-[19px] sm:text-[20px] leading-[1.65] text-ink">
-                  <strong className="font-bold text-ink">{test.name}</strong> is{" "}
-                  <span className="font-num font-medium tabular-nums">{test.value}</span>{" "}
-                  {formatMedicalUnit(test.unit)}, {devPhrase} {rangeText}.{" "}
-                  <span className="font-sans text-xs text-ink-muted not-italic font-normal">
-                    (page {test.pageNumber})
-                  </span>
-                </p>
-
-                {/* Quiet hover/focus icon buttons */}
-                <div className="flex items-center gap-4 pt-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity text-xs font-sans">
-                  {matchingSentence && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleReplaySentence(matchingSentence);
-                      }}
-                      className="inline-flex items-center gap-1 text-ink-muted hover:text-teal font-medium focus-visible:outline-teal cursor-pointer"
-                      aria-label={`Hear ${test.name} result again`}
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Hear again</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setTraceData({
-                        test,
-                        spokenSentence: matchingSentence?.text,
-                        ruleUsed: "EXPLANATION",
-                        mode: "EXPLAIN",
-                      });
-                    }}
-                    className="inline-flex items-center gap-1 text-ink-muted hover:text-teal font-medium focus-visible:outline-teal cursor-pointer"
-                    aria-label={`What is ${test.name}?`}
-                  >
-                    <Info className="w-3.5 h-3.5" />
-                    <span>What is {test.canonicalName || test.name}?</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setTraceData({
-                        test,
-                        spokenSentence: matchingSentence?.text,
-                        ruleUsed: test.deviationLevel || "DEVIATION_LEVEL",
-                        verified: matchingSentence?.verified ?? true,
-                        mode: "TRACE",
-                      });
-                    }}
-                    className="inline-flex items-center gap-1 text-ink-muted hover:text-teal font-medium focus-visible:outline-teal cursor-pointer"
-                    aria-label={`How ${test.name} was checked`}
-                  >
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>How this was checked</span>
-                  </button>
-                  {matchingSentence?.verified && (
-                    <span className="inline-flex items-center gap-1 text-[11px] text-teal font-medium ml-auto">
-                      <ShieldCheck className="w-3 h-3" />
-                      <span>Audio checked</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-
-          {/* Age note once after abnormal section if any test is age-sensitive */}
-          {abnormalTests.some((t) => t.ageSensitive) && (
-            <p className="font-serif italic text-sm text-ink-muted pt-2">
-              Normal ranges for some tests can differ by age, so your doctor will interpret them for your age profile.
-            </p>
-          )}
+      {/* 2. Outside the report's range (Container in rose-wash with 1px rose-tint border) */}
+      <section aria-labelledby="outside-range-heading" className="space-y-3">
+        <div className="flex items-center gap-2.5">
+          <h2
+            id="outside-range-heading"
+            className="font-serif font-bold text-[22px] text-ink"
+          >
+            Outside the report&apos;s range
+          </h2>
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-control font-num text-[14px] font-bold bg-rose-tint text-rose border border-rose/30 tabular-nums">
+            {abnormalTests.length}
+          </span>
         </div>
+
+        {abnormalTests.length > 0 ? (
+          <div className="bg-rose-wash rounded-panel border border-rose-tint overflow-hidden">
+            {abnormalTests.map((test) => {
+              const matchingSentence = briefingSentences.find(
+                (s) =>
+                  s.testResultRef?.name === test.name ||
+                  (s.kind === "TEST_RESULT" && s.testResultRef?.canonicalName === test.canonicalName)
+              );
+
+              const isSentenceActive =
+                activeSentence &&
+                (activeSentence.id === matchingSentence?.id ||
+                  activeSentence.testResultRef?.name === test.name);
+
+              return (
+                <TestResultRow
+                  key={test.name}
+                  test={test}
+                  isSpeaking={Boolean(isSentenceActive)}
+                  matchingSentence={matchingSentence}
+                  onHearAgain={matchingSentence ? () => handleReplaySentence(matchingSentence) : undefined}
+                  onWhatIs={() =>
+                    setTraceData({
+                      test,
+                      spokenSentence: matchingSentence?.text,
+                      ruleUsed: "EXPLANATION",
+                      mode: "EXPLAIN",
+                    })
+                  }
+                  onHowChecked={() =>
+                    setTraceData({
+                      test,
+                      spokenSentence: matchingSentence?.text,
+                      ruleUsed: test.deviationLevel || "DEVIATION_LEVEL",
+                      verified: matchingSentence?.verified ?? true,
+                      mode: "TRACE",
+                    })
+                  }
+                />
+              );
+            })}
+          </div>
+        ) : (
+          <div className="bg-paper rounded-panel border border-line p-6 text-center text-ink-muted text-[14px]">
+            No abnormal or out-of-range test values detected in this report.
+          </div>
+        )}
+
+        {/* Age note once after abnormal section if any test is age-sensitive */}
+        {abnormalTests.some((t) => t.ageSensitive) && (
+          <p className="font-serif italic text-[14px] text-ink-muted pt-1">
+            Normal ranges for some tests can differ by age, so your doctor will interpret them for your age profile.
+          </p>
+        )}
       </section>
 
-      {/* 3. Within the report's range (collapsed line) */}
-      <section aria-labelledby="within-range-heading" className="space-y-3 pt-2">
+      {/* 3. Within the report's range (Collapsed on paper with 1px line border) */}
+      <section aria-labelledby="within-range-heading" className="space-y-3">
         <button
           type="button"
           onClick={() => setShowNormalTests(!showNormalTests)}
-          className="font-serif font-bold text-lg text-ink-muted hover:text-ink flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-teal"
+          className="flex items-center gap-2.5 group cursor-pointer focus-visible:outline-teal"
           aria-expanded={showNormalTests}
         >
-          {showNormalTests ? (
-            <ChevronDown className="w-4 h-4 text-ink-muted" />
-          ) : (
-            <ChevronRight className="w-4 h-4 text-ink-muted" />
-          )}
-          <span>Within the report&apos;s range ({normalTests.length})</span>
+          <div className="flex items-center gap-2">
+            {showNormalTests ? (
+              <ChevronUp className="w-5 h-5 text-ink-muted group-hover:text-ink transition-colors" />
+            ) : (
+              <ChevronDown className="w-5 h-5 text-ink-muted group-hover:text-ink transition-colors" />
+            )}
+            <h2
+              id="within-range-heading"
+              className="font-serif font-bold text-[22px] text-ink"
+            >
+              Within the report&apos;s range
+            </h2>
+          </div>
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-control font-num text-[14px] font-bold bg-teal-tint text-teal border border-teal/30 tabular-nums">
+            {normalTests.length}
+          </span>
         </button>
 
         {showNormalTests && (
-          <div className="mt-3 pl-6 border-l border-line space-y-2 text-sm animate-in fade-in duration-200">
-            {normalTests.map((t) => (
-              <div
-                key={t.name}
-                className="flex items-baseline justify-between py-1 text-ink-muted hover:text-ink"
-              >
-                <span>
-                  {t.name}{" "}
-                  <span className="text-xs text-ink-muted/70">(page {t.pageNumber})</span>
-                </span>
-                <span className="font-num font-medium text-ink tabular-nums">
-                  {t.value} {formatMedicalUnit(t.unit)}
-                </span>
-              </div>
+          <div className="bg-paper rounded-panel border border-line overflow-hidden animate-in fade-in duration-150">
+            {normalTests.map((test) => (
+              <TestResultRow
+                key={test.name}
+                test={test}
+                isWithin={true}
+              />
             ))}
           </div>
         )}
       </section>
 
-      {/* 4. What I couldn't read */}
+      {/* 4. What I couldn't read (if any) */}
       {(unparsedRows.length > 0 || scannedPages.length > 0) && (
-        <section aria-labelledby="couldnt-read-heading" className="space-y-3 pt-4 border-t border-line">
+        <section aria-labelledby="couldnt-read-heading" className="space-y-3 pt-2">
           <h2
             id="couldnt-read-heading"
-            className="font-serif font-bold text-lg text-ink"
+            className="font-serif font-bold text-[22px] text-ink"
           >
             What I couldn&apos;t read
           </h2>
 
-          <div className="space-y-2 text-sm text-ink-muted leading-relaxed">
+          <div className="bg-paper rounded-panel border border-line p-5 space-y-2 text-[14px] text-ink-muted leading-relaxed">
             {unparsedRows.map((r, i) => (
               <p key={i} className="flex items-start gap-2">
                 <span className="text-rose font-bold">•</span>
@@ -356,13 +310,6 @@ export function BriefingViewer() {
         </section>
       )}
 
-      {/* Last spoken sentence: clinical disclaimer in transcript */}
-      <div className="pt-6 border-t border-line text-center">
-        <p className="font-serif italic text-xs text-ink-muted">
-          I explain what your report says. I am not a doctor.
-        </p>
-      </div>
-
       {/* Trace Sheet modal for inspection */}
       <TraceSheet
         isOpen={Boolean(traceData)}
@@ -380,6 +327,51 @@ export function BriefingViewer() {
           whatsappUrl={associateAlert?.whatsappUrl}
           smsUrl={associateAlert?.smsUrl}
         />
+      )}
+
+      {/* "Read as text" Side Sheet Modal */}
+      {proseSheetOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="prose-sheet-title"
+          className="fixed inset-0 z-50 flex items-center justify-end bg-ink/30 backdrop-blur-xs animate-in fade-in duration-200"
+        >
+          <div
+            className="fixed inset-0"
+            onClick={() => setProseSheetOpen(false)}
+          />
+
+          <div className="relative w-full max-w-lg h-full bg-paper border-l border-line p-6 sm:p-8 flex flex-col justify-between overflow-y-auto shadow-2xl z-10 animate-in slide-in-from-right duration-250">
+            <div className="space-y-6">
+              <div className="flex items-center justify-between border-b border-line pb-4">
+                <h3 id="prose-sheet-title" className="font-serif font-bold text-[22px] text-ink">
+                  Report briefing prose
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setProseSheetOpen(false)}
+                  className="p-1 rounded-control text-ink-muted hover:text-ink hover:bg-cream transition-colors cursor-pointer focus-visible:outline-teal"
+                  aria-label="Close text briefing"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-4 font-serif text-[18px] text-ink leading-[1.75]">
+                {briefingSentences.map((sentence) => (
+                  <p key={sentence.id} className="text-ink">
+                    {sentence.text}
+                  </p>
+                ))}
+              </div>
+            </div>
+
+            <div className="pt-6 mt-6 border-t border-line text-center text-[14px] text-ink-muted">
+              This app explains what your report says. It is not a doctor.
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

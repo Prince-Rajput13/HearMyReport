@@ -1,26 +1,27 @@
 @import "tailwindcss";
 
 @theme {
-  --color-cream: #FAF4EC;
-  --color-paper: #FFFBF5;
+  --color-cream: #FBF4E8;
+  --color-paper: #FFFEFB;
   --color-ink: #2B1E26;
   --color-ink-muted: #6B5A62;
-  --color-line: #E8DCCD;
+  --color-line: #E9DDCB;
   --color-rose: #B8304E;
-  --color-rose-tint: #F8E3E7;
+  --color-rose-tint: #FBE9EC;
+  --color-rose-wash: #FDF3F4;
   --color-garnet: #7F1631;
   --color-teal: #1F6F6A;
-  --color-teal-tint: #E1EFED;
+  --color-teal-tint: #E4F1EE;
 
   --radius-control: 8px;
   --radius-panel: 12px;
 
-  --font-sans: var(--font-atkinson), "Atkinson Hyperlegible", system-ui, -apple-system, sans-serif;
+  --font-sans: var(--font-source-sans), "Source Sans 3", system-ui, -apple-system, sans-serif;
   --font-serif: var(--font-literata), "Literata", Georgia, serif;
 }
 
 :root {
-  --background: #FAF4EC;
+  --background: #FBF4E8;
   --foreground: #2B1E26;
 }
 
@@ -34,9 +35,9 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Tabular lining numerals in Literata for values, counts, and ranges */
+/* Tabular lining numerals in Source Sans 3 for values, counts, ranges, and tables */
 .font-num, .font-tabular {
-  font-family: var(--font-serif);
+  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums lining-nums;
 }
 

@@ -122,45 +122,61 @@ export function InlineQAChat() {
                   </div>
                 </div>
 
-                {/* Assistant answer: plain serif text, rendered as simple list if multi-test */}
-                <div className="space-y-2">
+                {/* Assistant answer: Literata 18/1.65, max width 640px */}
+                <div className="space-y-2.5 max-w-[640px]">
                   {parseAnswerList(item.answer).length > 1 ? (
-                    <ul className="space-y-1.5 list-none">
+                    <ul className="space-y-2 list-none pl-5">
                       {parseAnswerList(item.answer).map((line, liIdx) => (
                         <li
                           key={liIdx}
-                          className="font-serif text-[18px] sm:text-[19px] text-ink leading-relaxed flex items-start gap-2"
+                          className="font-serif text-[18px] text-ink leading-[1.65] flex items-start gap-2"
                         >
-                          <span className="text-teal font-bold shrink-0 mt-1">•</span>
+                          <span className="text-teal font-bold shrink-0 mt-0.5">•</span>
                           <span>{line}</span>
                         </li>
                       ))}
                     </ul>
                   ) : (
-                    <p className="font-serif text-[18px] sm:text-[19px] text-ink leading-relaxed">
+                    <p className="font-serif text-[18px] text-ink leading-[1.65]">
                       {item.answer}
                     </p>
                   )}
 
-                  {/* Evidence citations if present */}
+                  {/* Clean evidence citations: one muted line per cited test + bands disclosure */}
                   {item.citations && item.citations.length > 0 && (
-                    <div className="space-y-1 text-xs text-ink-muted border-l-2 border-line pl-3 py-1">
-                      {item.citations.map((c, i) => (
-                        <div key={i} className="flex items-baseline gap-2">
-                          <span className="font-semibold text-ink">{c.testName}:</span>
-                          <span className="font-num font-bold text-ink tabular-nums">
-                            {c.value} {formatMedicalUnit(c.unit)}
-                          </span>
-                          <span>(page {c.page}{c.range ? `, ref ${c.range}` : ""})</span>
-                        </div>
-                      ))}
+                    <div className="space-y-1.5 pt-1 font-sans text-[14px] text-ink-muted">
+                      {item.citations.map((c, i) => {
+                        const hasMultipleBands = c.range && (c.range.includes(";") || c.range.includes("Optimal:") || c.range.includes("Deficiency:") || c.range.includes("Normal:"));
+                        return (
+                          <div key={i} className="space-y-1">
+                            <p className="text-ink-muted">
+                              Source: <strong className="font-bold text-ink">{c.testName}</strong>{" "}
+                              <span className="font-num font-bold text-ink tabular-nums">{c.value} {formatMedicalUnit(c.unit)}</span>, page {c.page}
+                            </p>
+                            {hasMultipleBands && (
+                              <details className="text-[13px] text-ink-muted group cursor-pointer">
+                                <summary className="text-teal hover:underline font-medium select-none focus-visible:outline-teal">
+                                  Show the report&apos;s bands
+                                </summary>
+                                <div className="mt-1 p-2.5 rounded-control bg-cream border border-line space-y-1">
+                                  {c.range.split(/[;\n\r]+/).map((b, bi) => (
+                                    <div key={bi} className="font-num tabular-nums text-ink-muted">
+                                      {b.trim()}
+                                    </div>
+                                  ))}
+                                </div>
+                              </details>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
 
                   {/* One muted row: Audio checked, Hear again */}
-                  <div className="flex items-center gap-4 text-xs text-ink-muted pt-1">
+                  <div className="flex items-center gap-4 font-sans text-[14px] text-ink-muted pt-1">
                     {item.verified && (
-                      <span className="inline-flex items-center gap-1 text-teal font-medium">
+                      <span className="inline-flex items-center gap-1 text-teal font-medium text-[13px]">
                         <ShieldCheck className="w-3.5 h-3.5" />
                         <span>Audio checked ✓</span>
                       </span>
@@ -175,7 +191,7 @@ export function InlineQAChat() {
                       <span>Hear again</span>
                     </button>
 
-                    {timeLabel && <span className="text-[11px] ml-auto">{timeLabel}</span>}
+                    {timeLabel && <span className="text-[13px] text-ink-muted ml-auto">{timeLabel}</span>}
                   </div>
                 </div>
               </div>

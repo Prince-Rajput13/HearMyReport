@@ -188,14 +188,14 @@ export default function HistoryPage() {
     <div className="min-h-screen flex flex-col bg-cream text-ink">
       <NavBar />
 
-      <main className="flex-1 max-w-4xl mx-auto w-full px-4 sm:px-6 py-8 sm:py-12 space-y-6">
+      <main className="flex-1 max-w-[1120px] mx-auto w-full px-4 sm:px-6 py-8 sm:py-12 space-y-6">
         {/* Header Bar */}
         <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-4 pb-4 border-b border-line">
           <div>
-            <h1 className="font-serif text-2xl sm:text-3xl font-bold text-ink">
+            <h1 className="font-serif text-[30px] font-bold text-ink leading-tight">
               Report history
             </h1>
-            <p className="text-sm text-ink-muted mt-1">
+            <p className="font-sans text-[14px] text-ink-muted mt-1">
               Read and replay every spoken sentence from past reports and questions.
             </p>
           </div>
@@ -204,7 +204,7 @@ export default function HistoryPage() {
             <button
               onClick={handleDeleteHistory}
               disabled={deleting}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-control text-xs font-bold text-rose hover:bg-rose-tint border border-line transition-colors self-start sm:self-auto cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-control text-xs font-bold text-rose hover:bg-rose-tint border border-line transition-colors self-start sm:self-auto cursor-pointer focus-visible:outline-teal"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{deleting ? "Deleting..." : "Delete history"}</span>
@@ -355,7 +355,7 @@ export default function HistoryPage() {
                                       Needs attention
                                     </span>
                                   )}
-                                  <p className="font-serif text-sm leading-relaxed text-ink">
+                                  <p className="font-serif text-[18px] leading-[1.65] text-ink">
                                     {item.spokenText}
                                   </p>
                                 </div>
@@ -363,7 +363,7 @@ export default function HistoryPage() {
                                 <button
                                   onClick={() => handleReplay(item.spokenText)}
                                   title="Replay spoken statement"
-                                  className="p-1.5 rounded-control text-teal hover:text-ink hover:bg-cream border border-line shrink-0 transition-colors cursor-pointer"
+                                  className="p-1.5 rounded-control text-teal hover:text-ink hover:bg-cream border border-line shrink-0 transition-colors cursor-pointer focus-visible:outline-teal"
                                   aria-label="Replay spoken statement"
                                 >
                                   <Volume2 className="w-4 h-4" />
@@ -392,7 +392,7 @@ export default function HistoryPage() {
                                 className="p-4 rounded-control bg-cream border border-line space-y-2.5"
                               >
                                 {item.userQuestionText && (
-                                  <p className="text-sm font-bold text-ink">
+                                  <p className="font-sans text-[16px] font-bold text-ink">
                                     <span className="text-teal">You asked: </span>
                                     &ldquo;{item.userQuestionText}&rdquo;
                                   </p>
@@ -403,18 +403,18 @@ export default function HistoryPage() {
                                     {item.citations.map((c, i) => (
                                       <span
                                         key={i}
-                                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-control bg-paper border border-line text-xs font-mono text-ink"
+                                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-control bg-paper border border-line text-[13px] font-sans text-ink"
                                       >
-                                        <strong>{c.testName}:</strong>
-                                        <span className="text-rose font-bold">{c.value} {c.unit}</span>
+                                        <span className="font-semibold text-ink">{c.testName}:</span>
+                                        <span className="text-rose font-bold font-num tabular-nums">{c.value} {c.unit}</span>
                                         <span className="text-ink-muted">·</span>
-                                        <span className="text-ink-muted">page {c.page}</span>
+                                        <span className="text-ink-muted font-num tabular-nums">page {c.page}</span>
                                       </span>
                                     ))}
                                   </div>
                                 )}
 
-                                <p className="font-serif text-sm leading-relaxed text-ink">
+                                <p className="font-serif text-[18px] leading-[1.65] text-ink">
                                   {item.spokenText}
                                 </p>
 

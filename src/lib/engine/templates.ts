@@ -54,6 +54,24 @@ export function buildCriticalAlertSentence(test: TestResult): string {
 
 export function buildFactualResultSentence(test: TestResult): string {
   const displayName = test.canonicalName || test.name.replace(/\s*\([^)]*\)/g, "").trim();
+  const unitPart = test.unit ? ` ${test.unit}` : "";
+
+  // Headline tier range (e.g. "optimal range of under 100" or "range of 74 to 106")
+  let rangePhrase = "the expected range";
+  if (test.parsedRange?.headlineRangeText) {
+    const hl = test.parsedRange.headlineRangeText;
+    if (hl.includes("under") || hl.includes("above") || hl.includes("up to")) {
+      rangePhrase = `the report's ${hl.replace(/^([a-z]+)\s+/, "$1 range of ")}`;
+      if (!rangePhrase.includes("range")) {
+        rangePhrase = `the report's range of ${hl}`;
+      }
+    } else {
+      rangePhrase = `the report's range of ${hl.replace(/-/g, " to ")}`;
+    }
+  } else if (test.referenceRangeText) {
+    const cleanRef = test.referenceRangeText.replace(/-/g, " to ").slice(0, 35);
+    rangePhrase = `the report's range of ${cleanRef}`;
+  }
 
   if (test.status === "HIGH") {
     let plainDeviation = "above";
@@ -61,10 +79,7 @@ export function buildFactualResultSentence(test: TestResult): string {
     else if (test.deviationLevel === "MODERATE") plainDeviation = "above";
     else if (test.deviationLevel === "MARKED" || test.deviationLevel === "CRITICAL") plainDeviation = "well above";
 
-    if (test.referenceRangeText) {
-      return `Your ${displayName} is ${test.value}, ${plainDeviation} the report's range of ${test.referenceRangeText}.`;
-    }
-    return `Your ${displayName} is ${test.value}, ${plainDeviation} the expected range.`;
+    return `Your ${displayName} is ${test.value}${unitPart}, ${plainDeviation} ${rangePhrase}.`;
   }
 
   if (test.status === "LOW") {
@@ -73,20 +88,14 @@ export function buildFactualResultSentence(test: TestResult): string {
     else if (test.deviationLevel === "MODERATE") plainDeviation = "below";
     else if (test.deviationLevel === "MARKED" || test.deviationLevel === "CRITICAL") plainDeviation = "well below";
 
-    if (test.referenceRangeText) {
-      return `Your ${displayName} is ${test.value}, ${plainDeviation} the report's range of ${test.referenceRangeText}.`;
-    }
-    return `Your ${displayName} is ${test.value}, ${plainDeviation} the expected range.`;
+    return `Your ${displayName} is ${test.value}${unitPart}, ${plainDeviation} ${rangePhrase}.`;
   }
 
   if (test.status === "NORMAL") {
-    if (test.referenceRangeText) {
-      return `Your ${displayName} is ${test.value}, within the report's range of ${test.referenceRangeText}.`;
-    }
-    return `Your ${displayName} is ${test.value}, within the report's normal range.`;
+    return `Your ${displayName} is ${test.value}${unitPart}, within ${rangePhrase}.`;
   }
 
-  return `Your ${displayName} is ${test.value}. The status is unspecified on this report.`;
+  return `Your ${displayName} is ${test.value}${unitPart}. The status is unspecified on this report.`;
 }
 
 export function buildExplanationFrame(

@@ -254,7 +254,7 @@ export function AudioPlayer() {
         ))}
       </div>
 
-      <div className="max-w-[1060px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 sm:gap-6">
+      <div className="max-w-[1120px] mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 sm:gap-6">
         {/* Left: Player Controls & Current Sentence */}
         <div className="flex items-center gap-3 min-w-0 flex-1">
           {/* 52px Teal Circle Play / Pause Button */}

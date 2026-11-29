@@ -53,7 +53,7 @@ export function NavBar() {
 
   return (
     <header className="w-full bg-cream border-b border-line sticky top-0 z-40">
-      <div className="max-w-[1060px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      <div className="max-w-[1120px] mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
         {/* Brand: wordmark "HearMyReport" with a small SVG waveform glyph */}
         <Link href="/report" className="flex items-center gap-2 group focus-visible:outline-teal">
           <svg
@@ -101,7 +101,7 @@ export function NavBar() {
                   href={link.href}
                   className={`py-2 text-base font-medium transition-colors focus-visible:outline-teal ${
                     isActive
-                      ? "text-ink border-b-2 border-teal font-semibold"
+                      ? "text-ink border-b-2 border-rose font-semibold"
                       : "text-ink-muted hover:text-ink"
                   }`}
                 >

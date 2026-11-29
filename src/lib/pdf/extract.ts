@@ -293,10 +293,12 @@ export function parseResultField(
   };
 }
 
-const METHOD_MARKERS = [
+const KNOWN_METHOD_TERMS = [
+  "sf cube cell analysis",
+  "cell analysis",
+  "calculated",
   "colorimetric",
   "electrical impedance",
-  "calculated",
   "chemiluminescence",
   "clia",
   "god-pod",
@@ -308,7 +310,43 @@ const METHOD_MARKERS = [
   "enzymatic",
   "immunoturbidimetry",
   "eclia",
+  "flow cytometry",
+  "spectrophotometry",
 ];
+
+export function sanitizeTestDisplayName(rawName: string): {
+  cleanName: string;
+  method?: string;
+  flag?: string;
+} {
+  let name = rawName.trim();
+  let method: string | undefined;
+  let flag: string | undefined;
+
+  // 1. Check for trailing standalone flag letter (H, L, Greek Eta Η, *)
+  const flagMatch = name.match(/\s+([Hh\u0397\u03B7Ll*])$/);
+  if (flagMatch) {
+    flag = flagMatch[1].toUpperCase();
+    name = name.slice(0, flagMatch.index).trim();
+  }
+
+  // 2. Check for known method phrases inside or at end of name
+  for (const term of KNOWN_METHOD_TERMS) {
+    const termRegex = new RegExp(`(?:\\s*[-–(]?\\s*${term}\\s*[-–)]?\\s*|\\s+${term}\\b)`, "i");
+    const m = name.match(termRegex);
+    if (m) {
+      method = term;
+      name = name.replace(termRegex, " ").trim();
+    }
+  }
+
+  // Strip dangling brackets or hyphens
+  name = name.replace(/\s*\(\s*\)$/, "").replace(/[-–]$/, "").trim();
+
+  return { cleanName: name, method, flag };
+}
+
+const METHOD_MARKERS = KNOWN_METHOD_TERMS;
 
 export function isMethodRow(text: string): boolean {
   const lower = text.toLowerCase().trim();
@@ -652,9 +690,44 @@ export class DefaultPDFExtractor implements PDFExtractor {
         const unitItems = row.items.filter((it) => it.x >= colX_unit_min && it.x < colX_unit_max);
         const rangeItems = row.items.filter((it) => it.x >= colX_range_min);
 
-        const testName = nameItems.map((i) => i.str).join(" ").trim();
+        // Separate method text by font size / height and H/L flag in narrow band
+        let dominantHeight = 0;
+        for (const it of nameItems) {
+          if (it.height > dominantHeight) dominantHeight = it.height;
+        }
+
+        const trueNameItems: RawTextItem[] = [];
+        const methodItems: RawTextItem[] = [];
+        let extractedFlag = flagItems.map((i) => i.str).join(" ").trim();
+
+        for (const it of nameItems) {
+          const str = it.str.trim();
+          if ((str === "H" || str === "L" || str === "\u0397" || str === "Η" || str === "*") && it.x > colX_name_max - 28) {
+            extractedFlag = str;
+            continue;
+          }
+          const isSmallFont = dominantHeight > 0 && it.height < dominantHeight * 0.82;
+          const isKnownMethod = KNOWN_METHOD_TERMS.some((t) => str.toLowerCase().includes(t));
+          if (isSmallFont || isKnownMethod) {
+            methodItems.push(it);
+          } else {
+            trueNameItems.push(it);
+          }
+        }
+
+        let rawNameStr = trueNameItems.length > 0
+          ? trueNameItems.map((i) => i.str).join(" ").trim()
+          : nameItems.map((i) => i.str).join(" ").trim();
+        let methodStr = methodItems.map((i) => i.str).join(" ").trim() || undefined;
+
+        // Fallback sanitization: strip trailing standalone flag and method phrases
+        const sanitized = sanitizeTestDisplayName(rawNameStr);
+        const testName = sanitized.cleanName;
+        if (sanitized.method && !methodStr) methodStr = sanitized.method;
+        if (sanitized.flag && !extractedFlag) extractedFlag = sanitized.flag;
+
         const rawResult = resultItems.map((i) => i.str).join(" ").trim();
-        const rawFlag = flagItems.map((i) => i.str).join(" ").trim();
+        const rawFlag = extractedFlag;
         const unit = unitItems.map((i) => i.str).join(" ").trim();
         const rawRange = rangeItems.map((i) => i.str).join(" ").trim();
 
@@ -663,44 +736,62 @@ export class DefaultPDFExtractor implements PDFExtractor {
           continue;
         }
 
-        // Detect pending test rows (test name present with unit or range, but blank/awaited result)
-        const isPendingResult =
+        // Detect pending test rows vs unparsed rows
+        // RESULT_PENDING applies ONLY when report status is Interim or report lists "Result/s to follow"
+        // On a Final report a blank result is "couldn't read this value" and counts as unparsed, never pending.
+        const isBlankOrAwaited =
           !rawResult ||
           /^(?:pending|result\/?s?\s+to\s+follow|sample\s+received|in\s+process|please\s+refer|awaited|--|-|n\/a)$/i.test(
             rawResult
           );
 
-        if (testName.length >= 2 && isPendingResult && (unit.length > 0 || rawRange.length > 0)) {
-          if (pendingTestResult && pendingTestResult.name) {
-            finalizeTest(pendingTestResult, effectiveAgeBucket, pageNum, tests);
-            pendingTestResult = null;
+        if (testName.length >= 2 && isBlankOrAwaited && (unit.length > 0 || rawRange.length > 0)) {
+          const isExplicitToFollow = /result\/?s?\s+to\s+follow/i.test(rawResult);
+          const isInterim = metadata?.status === "Interim";
+          const canBePending = isInterim || isExplicitToFollow;
+
+          if (canBePending) {
+            if (pendingTestResult && pendingTestResult.name) {
+              finalizeTest(pendingTestResult, effectiveAgeBucket, pageNum, tests);
+              pendingTestResult = null;
+            }
+
+            const { canonicalName, ageSensitive } = resolveCanonicalTest(testName);
+            const parsedRange = parseReferenceRange(rawRange);
+
+            tests.push({
+              name: testName,
+              canonicalName,
+              method: methodStr,
+              flag: rawFlag || null,
+              value: "Pending",
+              numericValue: null,
+              unit,
+              referenceRangeText: rawRange,
+              parsedRange,
+              status: "RESULT_PENDING",
+              deviationLevel: null,
+              flagFromReport: null,
+              pageNumber: pageNum,
+              ageSensitive,
+              bbox: {
+                page: pageNum,
+                x: 0,
+                y: row.y,
+                width: 500,
+                height: 12,
+              },
+            });
+            continue;
+          } else {
+            // Final report with blank result: "couldn't read this value", counts as unparsed, NEVER pending
+            unparsedRows.push({
+              rawText: `${testName} [blank] ${unit} ${rawRange}`.trim(),
+              pageNumber: pageNum,
+              reason: `Could not read result value for ${testName} on page ${pageNum}`,
+            });
+            continue;
           }
-
-          const { canonicalName, ageSensitive } = resolveCanonicalTest(testName);
-          const parsedRange = parseReferenceRange(rawRange);
-
-          tests.push({
-            name: testName,
-            canonicalName,
-            value: "Pending",
-            numericValue: null,
-            unit,
-            referenceRangeText: rawRange,
-            parsedRange,
-            status: "RESULT_PENDING",
-            deviationLevel: null,
-            flagFromReport: null,
-            pageNumber: pageNum,
-            ageSensitive,
-            bbox: {
-              page: pageNum,
-              x: 0,
-              y: row.y,
-              width: 500,
-              height: 12,
-            },
-          });
-          continue;
         }
 
         // Continuation of previous multi-line age-banded or test name row
@@ -730,6 +821,8 @@ export class DefaultPDFExtractor implements PDFExtractor {
           pendingTestResult = {
             name: testName,
             canonicalName,
+            method: methodStr,
+            flag: reportFlag,
             value: valueRaw,
             numericValue: valueNum,
             unit,
@@ -784,13 +877,16 @@ export class DefaultPDFExtractor implements PDFExtractor {
             const rawR = lineMatch[4].trim();
 
             if (rawName.length >= 2 && !rawName.toLowerCase().includes("page")) {
+              const sanitized = sanitizeTestDisplayName(rawName);
               const { valueRaw, valueNum, reportFlag } = parseResultField(rawVal);
-              const { canonicalName, ageSensitive } = resolveCanonicalTest(rawName);
+              const { canonicalName, ageSensitive } = resolveCanonicalTest(sanitized.cleanName);
               const parsedRange = parseReferenceRange(rawR);
 
               const candidate: Partial<TestResult> = {
-                name: rawName,
+                name: sanitized.cleanName,
                 canonicalName,
+                method: sanitized.method,
+                flag: sanitized.flag || reportFlag,
                 value: valueRaw,
                 numericValue: valueNum,
                 unit: rawU,
@@ -858,6 +954,8 @@ function finalizeTest(
   testsList.push({
     name: candidate.name,
     canonicalName: candidate.canonicalName || candidate.name,
+    method: candidate.method,
+    flag: candidate.flag,
     value: candidate.value ?? "",
     numericValue: candidate.numericValue ?? null,
     unit: candidate.unit || "",

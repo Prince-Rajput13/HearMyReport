@@ -112,17 +112,17 @@ export default function SummaryPage() {
       <main className="flex-1 max-w-[720px] mx-auto w-full px-4 sm:px-6 py-8 space-y-10">
         {/* Page Title */}
         <header className="space-y-1 border-b border-line pb-4">
-          <h1 className="font-serif font-bold text-2xl sm:text-3xl text-ink">
+          <h1 className="font-serif font-bold text-[30px] text-ink leading-tight">
             Summary
           </h1>
-          <p className="text-sm text-ink-muted">
+          <p className="font-sans text-[14px] text-ink-muted">
             Editorial findings and complete directory for {reportLabel || "diagnostic report"}.
           </p>
         </header>
 
         {/* 1. About this report */}
         <section aria-labelledby="about-heading" className="space-y-3">
-          <h2 id="about-heading" className="font-serif font-bold text-xl text-ink">
+          <h2 id="about-heading" className="font-serif font-bold text-[22px] text-ink">
             About this report
           </h2>
           <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
@@ -138,7 +138,7 @@ export default function SummaryPage() {
         {/* 2. High results */}
         {summary.highResults.length > 0 && (
           <section aria-labelledby="high-heading" className="space-y-3">
-            <h2 id="high-heading" className="font-serif font-bold text-xl text-ink">
+            <h2 id="high-heading" className="font-serif font-bold text-[22px] text-ink">
               High results ({summary.highResults.length})
             </h2>
             <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
@@ -155,7 +155,7 @@ export default function SummaryPage() {
         {/* 3. Low results */}
         {summary.lowResults.length > 0 && (
           <section aria-labelledby="low-heading" className="space-y-3">
-            <h2 id="low-heading" className="font-serif font-bold text-xl text-ink">
+            <h2 id="low-heading" className="font-serif font-bold text-[22px] text-ink">
               Low results ({summary.lowResults.length})
             </h2>
             <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
@@ -172,7 +172,7 @@ export default function SummaryPage() {
         {/* 4. Other findings (qualitative) */}
         {summary.otherFindings.length > 0 && (
           <section aria-labelledby="findings-heading" className="space-y-3">
-            <h2 id="findings-heading" className="font-serif font-bold text-xl text-ink">
+            <h2 id="findings-heading" className="font-serif font-bold text-[22px] text-ink">
               Other findings ({summary.otherFindings.length})
             </h2>
             <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
@@ -189,7 +189,7 @@ export default function SummaryPage() {
         {/* 5. Couldn't read */}
         {summary.couldntRead.length > 0 && (
           <section aria-labelledby="couldnt-read-summary-heading" className="space-y-3">
-            <h2 id="couldnt-read-summary-heading" className="font-serif font-bold text-xl text-ink">
+            <h2 id="couldnt-read-summary-heading" className="font-serif font-bold text-[22px] text-ink">
               Couldn&apos;t read
             </h2>
             <ul className="space-y-2 text-ink font-serif text-[18px] leading-[1.65] list-none">
@@ -209,7 +209,7 @@ export default function SummaryPage() {
             <button
               type="button"
               onClick={() => setShowAllResults(!showAllResults)}
-              className="font-serif font-bold text-xl text-ink hover:text-teal flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-teal"
+              className="font-serif font-bold text-[22px] text-ink hover:text-teal flex items-center gap-2 transition-colors cursor-pointer focus-visible:outline-teal"
               aria-expanded={showAllResults}
             >
               {showAllResults ? (
@@ -225,11 +225,11 @@ export default function SummaryPage() {
             <div className="space-y-4 animate-in fade-in duration-200">
               {/* Filter tabs and search */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-                <div className="flex items-center gap-2 border-b sm:border-b-0 border-line pb-2 sm:pb-0">
+                <div className="flex items-center gap-2 border-b sm:border-b-0 border-line pb-2 sm:pb-0 font-sans">
                   <button
                     type="button"
                     onClick={() => setTableTab("ALL")}
-                    className={`text-xs font-semibold px-3 py-1.5 rounded-control transition-colors cursor-pointer ${
+                    className={`text-[14px] font-semibold px-3 py-1.5 rounded-control transition-colors cursor-pointer ${
                       tableTab === "ALL"
                         ? "bg-teal text-cream"
                         : "text-ink-muted hover:text-ink hover:bg-paper"
@@ -240,7 +240,7 @@ export default function SummaryPage() {
                   <button
                     type="button"
                     onClick={() => setTableTab("OUTSIDE")}
-                    className={`text-xs font-semibold px-3 py-1.5 rounded-control transition-colors cursor-pointer ${
+                    className={`text-[14px] font-semibold px-3 py-1.5 rounded-control transition-colors cursor-pointer ${
                       tableTab === "OUTSIDE"
                         ? "bg-rose text-cream"
                         : "text-ink-muted hover:text-ink hover:bg-paper"
@@ -251,7 +251,7 @@ export default function SummaryPage() {
                   <button
                     type="button"
                     onClick={() => setTableTab("WITHIN")}
-                    className={`text-xs font-semibold px-3 py-1.5 rounded-control transition-colors cursor-pointer ${
+                    className={`text-[14px] font-semibold px-3 py-1.5 rounded-control transition-colors cursor-pointer ${
                       tableTab === "WITHIN"
                         ? "bg-teal text-cream"
                         : "text-ink-muted hover:text-ink hover:bg-paper"
@@ -262,21 +262,21 @@ export default function SummaryPage() {
                 </div>
 
                 {/* Search input */}
-                <div className="relative w-full sm:w-56">
+                <div className="relative w-full sm:w-60 font-sans">
                   <Search className="w-4 h-4 text-ink-muted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search tests..."
-                    className="w-full py-1.5 pl-8 pr-3 text-xs bg-paper border border-line rounded-control text-ink placeholder:text-ink-muted focus:outline-teal"
+                    className="w-full py-1.5 pl-8 pr-3 text-[14px] bg-paper border border-line rounded-control text-ink placeholder:text-ink-muted focus:outline-teal"
                   />
                 </div>
               </div>
 
               {/* Compact table */}
-              <div className="border border-line rounded-panel overflow-hidden bg-paper">
-                <table className="w-full text-left text-xs">
+              <div className="border border-line rounded-panel overflow-hidden bg-paper font-sans">
+                <table className="w-full text-left text-[14px]">
                   <thead className="bg-cream/80 border-b border-line text-ink-muted font-medium">
                     <tr>
                       <th className="py-2.5 px-3">Test</th>
@@ -290,20 +290,19 @@ export default function SummaryPage() {
                     {tableTests.map((t) => {
                       const formattedUnit = formatMedicalUnit(t.unit);
                       const isCritical = t.deviationLevel === "CRITICAL";
-                      const isOutside = t.status === "HIGH" || t.status === "LOW" || isCritical;
 
                       return (
                         <tr key={t.name} className="hover:bg-cream/50 transition-colors">
-                          <td className="py-2 px-3 font-semibold text-ink">
+                          <td className="py-2.5 px-3 font-semibold text-[16px] text-ink">
                             {t.name}
                           </td>
-                          <td className="py-2 px-3 font-num font-bold tabular-nums text-ink">
+                          <td className="py-2.5 px-3 font-num font-bold tabular-nums text-[18px] text-ink">
                             {t.value} {formattedUnit}
                           </td>
-                          <td className="py-2 px-3 font-num text-ink-muted">
+                          <td className="py-2.5 px-3 font-num text-[14px] text-ink-muted">
                             {t.referenceRangeText || "Not listed"}
                           </td>
-                          <td className="py-2 px-3">
+                          <td className="py-2.5 px-3 text-[14px]">
                             {isCritical ? (
                               <span className="inline-flex items-center gap-1 font-semibold text-garnet">
                                 <span>Critical ⚠</span>
@@ -322,7 +321,7 @@ export default function SummaryPage() {
                               </span>
                             )}
                           </td>
-                          <td className="py-2 px-3 text-right font-num text-ink-muted tabular-nums">
+                          <td className="py-2.5 px-3 text-right font-num text-[14px] text-ink-muted tabular-nums">
                             {t.pageNumber}
                           </td>
                         </tr>
@@ -332,7 +331,7 @@ export default function SummaryPage() {
                 </table>
 
                 {tableTests.length === 0 && (
-                  <p className="py-6 text-center text-xs text-ink-muted">
+                  <p className="py-6 text-center text-[14px] text-ink-muted">
                     No matching test results found.
                   </p>
                 )}

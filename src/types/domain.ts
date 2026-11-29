@@ -42,6 +42,9 @@ export interface ParsedReferenceRange {
   limit?: number;
   isStrict?: boolean;
   tierLabel?: string;
+  headlineRangeText?: string;
+  allBands?: Array<{ label: string; text: string }>;
+  matchedBandLabel?: string;
   expectedText?: string;
   ageBands?: AgeBand[];
   rawText: string;
@@ -108,6 +111,8 @@ export function computePartitionCounts(tests: TestResult[]): ReportPartitionCoun
 export interface TestResult {
   name: string;
   canonicalName: string;
+  method?: string;
+  flag?: string | null;
   value: number | string;
   numericValue: number | null;
   unit: string;

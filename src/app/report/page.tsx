@@ -170,11 +170,11 @@ export default function ReportPage() {
     <div className="min-h-screen flex flex-col bg-cream text-ink pb-32">
       <NavBar />
 
-      <main className="flex-1 max-w-[1060px] mx-auto w-full px-4 sm:px-6 py-8">
+      <main className="flex-1 max-w-[1120px] mx-auto w-full px-4 sm:px-6 py-8">
         {/* Two-Column Desktop Layout */}
         <div className="flex flex-col lg:flex-row items-start justify-center gap-10">
-          {/* Main Reading Column (max about 680px) */}
-          <div className="w-full lg:max-w-[680px] space-y-10">
+          {/* Main Reading Column (720px) */}
+          <div className="w-full lg:w-[720px] lg:max-w-[720px] space-y-10">
             {/* Spoken RAG Briefing */}
             <BriefingViewer />
 
