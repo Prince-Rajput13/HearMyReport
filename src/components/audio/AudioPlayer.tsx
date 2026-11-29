@@ -29,11 +29,38 @@ export function AudioPlayer() {
   const [asking, setAsking] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recordingTime, setRecordingTime] = useState(0);
+  const [autoSending, setAutoSending] = useState(false);
   const [qaError, setQaError] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const autoSendTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const recognitionRef = useRef<any>(null);
+  const pressStartTimeRef = useRef<number>(0);
+  const questionInputRef = useRef<string>(questionInput);
+
+  useEffect(() => {
+    questionInputRef.current = questionInput;
+  }, [questionInput]);
+
+  const clearAutoSendTimers = () => {
+    if (autoSendTimerRef.current) {
+      clearTimeout(autoSendTimerRef.current);
+      autoSendTimerRef.current = null;
+    }
+    setAutoSending(false);
+  };
+
+  const scheduleAutoSend = (text: string) => {
+    clearAutoSendTimers();
+    if (!text || text.trim().length < 3) return;
+    setAutoSending(true);
+    autoSendTimerRef.current = setTimeout(() => {
+      setAutoSending(false);
+      stopRecording();
+    }, 1800);
+  };
 
   const activeSentence = briefingSentences[currentSentenceIndex];
 
@@ -173,13 +200,48 @@ export function AudioPlayer() {
     }
   };
 
-  // Push to talk mic in dock
+  // Push to talk mic in dock with live SpeechRecognition & click-to-toggle support
   const startRecording = async () => {
     try {
       sharedAudioController.stopAll();
+      clearAutoSendTimers();
+      pressStartTimeRef.current = Date.now();
 
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioChunksRef.current = [];
+
+      // Start live browser speech recognition if supported for real-time feedback
+      if (typeof window !== "undefined") {
+        const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+        if (SpeechRec) {
+          try {
+            const recognition = new SpeechRec();
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            recognition.lang = "en-IN";
+            recognition.onresult = (event: any) => {
+              let spoken = "";
+              for (let i = 0; i < event.results.length; ++i) {
+                spoken += event.results[i][0].transcript + " ";
+              }
+              const clean = spoken.trim();
+              if (clean) {
+                setQuestionInput(clean);
+                questionInputRef.current = clean;
+                scheduleAutoSend(clean);
+              }
+            };
+            recognition.onspeechend = () => {
+              if (questionInputRef.current.trim().length >= 3) {
+                scheduleAutoSend(questionInputRef.current);
+              }
+            };
+            recognition.onerror = () => {};
+            recognition.start();
+            recognitionRef.current = recognition;
+          } catch {}
+        }
+      }
 
       const mimeType = MediaRecorder.isTypeSupported("audio/webm")
         ? "audio/webm"
@@ -199,8 +261,16 @@ export function AudioPlayer() {
       recorder.onstop = () => {
         stream.getTracks().forEach((track) => track.stop());
         const blob = new Blob(audioChunksRef.current, { type: recorder.mimeType || "audio/webm" });
-        if (blob.size > 0) {
-          handleAskDock("", blob);
+        const capturedText = questionInputRef.current || "";
+        const duration = Date.now() - pressStartTimeRef.current;
+
+        if (duration < 300 && !capturedText.trim()) {
+          setQaError("Listening cancelled. Tap mic to speak.");
+          return;
+        }
+
+        if (blob.size > 300 || capturedText.trim().length > 0) {
+          handleAskDock(capturedText, blob.size > 300 ? blob : undefined);
         }
       };
 
@@ -217,14 +287,45 @@ export function AudioPlayer() {
   };
 
   const stopRecording = () => {
+    clearAutoSendTimers();
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
+    }
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {}
+      recognitionRef.current = null;
     }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
       mediaRecorderRef.current.stop();
     }
     setRecording(false);
+  };
+
+  const handleMicClick = () => {
+    if (recording) {
+      stopRecording();
+    } else {
+      startRecording();
+    }
+  };
+
+  const handleMouseDown = () => {
+    pressStartTimeRef.current = Date.now();
+    if (!recording) {
+      startRecording();
+    }
+  };
+
+  const handleMouseUp = () => {
+    const holdDuration = Date.now() - pressStartTimeRef.current;
+    // Only stop on release if user actually pressed and held for > 400ms
+    // If it was a quick click, keep recording active in toggle mode so they can speak!
+    if (holdDuration > 400 && recording) {
+      stopRecording();
+    }
   };
 
   if (briefingSentences.length === 0) return null;
@@ -326,22 +427,21 @@ export function AudioPlayer() {
                 disabled={asking || recording}
                 placeholder={
                   recording
-                    ? `Listening (${recordingTime}s)...`
-                    : "Ask a question..."
+                    ? autoSending
+                      ? "Pause detected... auto-sending"
+                      : `Listening (${recordingTime}s)... speak now`
+                    : "Ask a question or tap mic..."
                 }
                 className="w-full py-1.5 pl-3 pr-8 rounded-control border border-line bg-cream text-ink text-xs placeholder:text-ink-muted focus:outline-teal focus:bg-paper transition-all"
               />
-              {/* Mic button embedded in question field */}
+              {/* Mic button embedded in question field with clean 1-tap click-to-toggle */}
               <button
                 type="button"
-                onMouseDown={startRecording}
-                onMouseUp={stopRecording}
-                onTouchStart={startRecording}
-                onTouchEnd={stopRecording}
-                title={recording ? "Release to send" : "Hold to speak"}
+                onClick={handleMicClick}
+                title={recording ? "Click to stop and send" : "Click to speak"}
                 className={`absolute right-1 p-1 rounded-control transition-colors cursor-pointer ${
                   recording
-                    ? "bg-rose text-cream animate-pulse"
+                    ? "bg-rose text-cream animate-pulse ring-2 ring-rose/50"
                     : "text-teal hover:bg-line/40"
                 }`}
               >

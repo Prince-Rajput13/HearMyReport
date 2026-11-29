@@ -35,6 +35,9 @@ export function PushToTalkButton({ onSuggestedQuestionClick }: PushToTalkButtonP
   const audioContextRef = useRef<AudioContext | null>(null);
   const lastSoundTimeRef = useRef<number>(Date.now());
   const animFrameRef = useRef<number | null>(null);
+  const recognitionRef = useRef<any>(null);
+  const pressStartTimeRef = useRef<number>(0);
+  const liveTranscriptRef = useRef<string>("");
 
   useEffect(() => {
     fetch("/api/health")
@@ -73,10 +76,38 @@ export function PushToTalkButton({ onSuggestedQuestionClick }: PushToTalkButtonP
   const startRecording = async () => {
     triggerBargeIn();
     setErrorMessage(null);
+    pressStartTimeRef.current = Date.now();
+    liveTranscriptRef.current = "";
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       audioChunksRef.current = [];
+
+      // Start live speech recognition if supported
+      if (typeof window !== "undefined") {
+        const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+        if (SpeechRec) {
+          try {
+            const recognition = new SpeechRec();
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            recognition.lang = "en-IN";
+            recognition.onresult = (event: any) => {
+              let interim = "";
+              for (let i = event.resultIndex; i < event.results.length; ++i) {
+                interim += event.results[i][0].transcript;
+              }
+              if (interim.trim()) {
+                liveTranscriptRef.current = interim.trim();
+                setTextInput(interim.trim());
+              }
+            };
+            recognition.onerror = () => {};
+            recognition.start();
+            recognitionRef.current = recognition;
+          } catch {}
+        }
+      }
 
       const mediaRecorder = new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
@@ -91,7 +122,7 @@ export function PushToTalkButton({ onSuggestedQuestionClick }: PushToTalkButtonP
         const audioBlob = new Blob(audioChunksRef.current, {
           type: mediaRecorder.mimeType || "audio/webm",
         });
-        sendAudioQuery(audioBlob);
+        sendAudioQuery(audioBlob, liveTranscriptRef.current);
         stream.getTracks().forEach((track) => track.stop());
         if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
       };
@@ -108,9 +139,37 @@ export function PushToTalkButton({ onSuggestedQuestionClick }: PushToTalkButtonP
   };
 
   const stopRecording = () => {
+    if (recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {}
+      recognitionRef.current = null;
+    }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state === "recording") {
       setRecordingState("PROCESSING");
       mediaRecorderRef.current.stop();
+    }
+  };
+
+  const handleMicClick = () => {
+    if (recordingState === "RECORDING") {
+      stopRecording();
+    } else if (recordingState === "IDLE") {
+      startRecording();
+    }
+  };
+
+  const handleMouseDown = () => {
+    pressStartTimeRef.current = Date.now();
+    if (recordingState === "IDLE") {
+      startRecording();
+    }
+  };
+
+  const handleMouseUp = () => {
+    const holdDuration = Date.now() - pressStartTimeRef.current;
+    if (holdDuration > 400 && recordingState === "RECORDING") {
+      stopRecording();
     }
   };
 
@@ -149,13 +208,16 @@ export function PushToTalkButton({ onSuggestedQuestionClick }: PushToTalkButtonP
     } catch {}
   };
 
-  const sendAudioQuery = async (audioBlob: Blob) => {
+  const sendAudioQuery = async (audioBlob: Blob, capturedText?: string) => {
     if (!sessionId) return;
     setRecordingState("PROCESSING");
 
     const formData = new FormData();
     formData.append("sessionId", sessionId);
     formData.append("audio", audioBlob, "voice-query.webm");
+    if (capturedText && capturedText.trim().length > 0) {
+      formData.append("text", capturedText.trim());
+    }
     formData.append("tests", JSON.stringify(tests));
     formData.append("ageBucket", ageBucket);
     formData.append("reportLabel", reportLabel || "");
@@ -324,21 +386,16 @@ export function PushToTalkButton({ onSuggestedQuestionClick }: PushToTalkButtonP
 
           <button
             type="button"
-            onMouseDown={startRecording}
-            onMouseUp={stopRecording}
-            onTouchStart={(e) => {
-              e.preventDefault();
-              startRecording();
-            }}
-            onTouchEnd={(e) => {
-              e.preventDefault();
-              stopRecording();
-            }}
+            onClick={handleMicClick}
+            onMouseDown={handleMouseDown}
+            onMouseUp={handleMouseUp}
+            onTouchStart={handleMouseDown}
+            onTouchEnd={handleMouseUp}
             disabled={recordingState === "PROCESSING"}
-            aria-label={recordingState === "RECORDING" ? "Release to send question" : "Press and hold to speak"}
+            aria-label={recordingState === "RECORDING" ? "Click to stop and send" : "Click to speak"}
             className={`relative z-10 w-16 h-16 rounded-full flex items-center justify-center text-cream transition-all cursor-pointer active:scale-95 focus-visible:outline-teal ${
               recordingState === "RECORDING"
-                ? "bg-rose ring-4 ring-rose-tint"
+                ? "bg-rose ring-4 ring-rose-tint animate-pulse"
                 : recordingState === "PROCESSING"
                 ? "bg-teal-tint text-teal animate-pulse"
                 : "bg-teal hover:opacity-90"
@@ -353,10 +410,10 @@ export function PushToTalkButton({ onSuggestedQuestionClick }: PushToTalkButtonP
 
           <p className="text-xs text-ink-muted mt-2" aria-live="polite" aria-atomic="true">
             {recordingState === "RECORDING"
-              ? "Listening... Release when done (Auto-stops on 8s silence)"
+              ? "Listening to you... Speak now (Tap mic when done or wait for silence)"
               : recordingState === "PROCESSING"
               ? "Synthesizing answer..."
-              : "Press and hold to speak"}
+              : "Click to speak or hold down"}
           </p>
         </div>
 

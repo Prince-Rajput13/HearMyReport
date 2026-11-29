@@ -132,18 +132,27 @@ export async function POST(req: Request) {
     let confidence = 1.0;
 
     // 2. Audio Speech-to-Text Transcription if audio was uploaded
-    if (audioBuffer && audioBuffer.length > 0) {
-      const testNamesHint = session.tests.map((t) => t.name);
-      const sttRes = await sttProvider.transcribe(audioBuffer, audioMimeType, testNamesHint);
+    if (audioBuffer && audioBuffer.length >= 500) {
+      try {
+        const testNamesHint = session.tests.map((t) => t.name);
+        const sttRes = await sttProvider.transcribe(audioBuffer, audioMimeType, testNamesHint);
 
-      if (sttRes.ok && sttRes.data) {
-        transcript = sttRes.data.transcript;
-        detectedLanguage = sttRes.data.detectedLanguage;
-        confidence = sttRes.data.confidence;
-      } else if (!userText) {
-        // Fallback if no text provided and STT unavailable/failed
-        transcript = "";
+        if (sttRes.ok && sttRes.data && sttRes.data.transcript && sttRes.data.transcript.trim().length > 0) {
+          transcript = sttRes.data.transcript;
+          detectedLanguage = sttRes.data.detectedLanguage;
+          confidence = sttRes.data.confidence;
+        } else if (userText && userText.trim().length > 0) {
+          // Fallback to client-side real-time transcript if server audio STT returned empty
+          transcript = userText.trim();
+        }
+      } catch (sttErr) {
+        console.warn("[QARoute] STT audio decode fallback:", sttErr);
+        if (userText && userText.trim().length > 0) {
+          transcript = userText.trim();
+        }
       }
+    } else if (userText && userText.trim().length > 0) {
+      transcript = userText.trim();
     }
 
     if (!transcript.trim()) {
