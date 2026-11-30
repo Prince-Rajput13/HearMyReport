@@ -2,12 +2,8 @@
 
 **Voice-first clinical lab report explainer built on deterministic PDF parsing, closed-loop Gemini TTS-STT audio verification, and strict clinical guardrails.**
 
-Built for the **Scaler x Wispr "India Runs on Voice" Hackathon**.
 
-- **Live Deployed App:** `[Insert Live App URL]`
-- **3-Minute Demo Video:** `[Insert 3-Minute Demo Video URL]`
-- **Pitch Deck:** [HearMyReport-Pitch-Deck.pdf](./HearMyReport-Pitch-Deck.pdf)
-
+- **Live Deployed App:** `https://34.100.211.242.sslip.io`
 ---
 
 ## Overview
